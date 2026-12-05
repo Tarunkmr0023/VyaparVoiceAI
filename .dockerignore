@@ -1,0 +1,23 @@
+# Version control & IDE metadata
+.git
+.DS_Store
+.idea
+.vscode
+
+# Environment files & secrets
+.env
+.env.*
+**/.env
+**/.env.*
+
+# Frontend dependencies & build artifacts
+frontend/node_modules
+frontend/dist
+**/node_modules
+**/dist
+**/.vite
+
+# Backend build targets & logs
+backend/target
+**/target
+*.log
