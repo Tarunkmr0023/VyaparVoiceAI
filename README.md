@@ -58,7 +58,7 @@ JWT_SECRET=replace_with_a_strong_random_secret_at_least_32_characters
 
 # Optional demo credential seeding for seeded Gupta Kirana store
 DEMO_STORE_EMAIL=demo@guptakirana.in
-DEMO_STORE_PASSWORD=
+DEMO_STORE_PASSWORD=demo1234
 
 # Google Gemini Live API (Backend-Only — never expose to frontend)
 GEMINI_API_KEY=your_gemini_api_key_here
