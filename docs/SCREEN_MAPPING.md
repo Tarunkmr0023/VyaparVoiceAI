@@ -1,176 +1,98 @@
 # VyaparVoice AI — Screen-to-Module Mapping
 
-> Maps all **11 application screens** to React pages, reusable components, navigation flows, voice/confirmation requirements, and Spring Boot backend APIs.
+> Maps all **13 application routes** configured in `frontend/src/app/App.tsx` to React feature components, shared layout/UI components, and live Spring Boot REST & WebSocket APIs.
 
 ---
 
 ## 1. Screen Inventory & React Route Mapping
 
-| # | Screen Title | Route | React Page Component | Bottom Nav | Voice / Confirmation |
-| :-: | :--- | :--- | :--- | :-: | :--- |
-| 1 | **Login / Store Setup** | `/setup` | `StoreSetupPage` | No | Language preference setup (`hi` / `hinglish` / `en`) |
-| 2 | **Home Dashboard** | `/` | `HomeDashboardPage` | Yes (`Home`) | Hero mic launcher + quick Hinglish voice prompts |
-| 3 | **Voice Assistant** | `/voice` | `VoiceAssistantPage` | No | **Primary Live Voice** (Gemini Live + barge-in) |
-| 4 | **Product Clarification** | `/voice/clarify` | `ProductClarificationPage` | No | **Voice + Tap Disambiguation** |
-| 5 | **Transaction Confirmation** | `/voice/confirm` | `TransactionConfirmationPage` | No | **Mandatory Human Confirmation** before DB write |
-| 6 | **Inventory** | `/inventory` | `InventoryPage` | Yes (`Stock`) | Search + Low-stock filter; links to PO reorder |
-| 7 | **Sales** | `/sales` | `SalesPage` | Yes (`Sales`) | Voice "New Bill" shortcut (`/voice?intent=sale`) |
-| 8 | **Udhaar Ledger** | `/udhaar` | `UdhaarLedgerPage` | Yes (`Udhaar`) | Voice "Record Payment", tap confirm, WhatsApp reminder |
-| 9 | **Purchase Orders** | `/purchase-orders` | `PurchaseOrdersPage` | No | Voice mic shortcut + draft placement / approval link |
-| 10 | **Approval Center** | `/approvals` | `ApprovalCenterPage` | No | **Mandatory Owner Approval** (high-value PO / credit override) |
-| 11 | **Activity & Analytics** | `/activity` | `ActivityAnalyticsPage` | No | Displays AI Actions, Latency, Cost & Unit Economics |
+| # | Screen Title | Route | React Page Component | Bottom Nav | Auth | Primary Role |
+| :-: | :--- | :--- | :--- | :-: | :-: | :--- |
+| 1 | **Store Login** | `/login` | `LoginPage` | No | Public | Email/password sign-in returning JWT + store profile |
+| 2 | **Store Registration** | `/register` | `RegisterPage` | No | Public | Create new store account with credentials & thresholds |
+| 3 | **Home Dashboard** | `/` | `HomeDashboardPage` | Yes (`Home`) | Protected | KPI summary, hero voice launcher, approvals & recent activity |
+| 4 | **Store Setup** | `/setup` | `StoreSetupPage` | No | Protected | Edit store name, owner name, language, PO & credit thresholds, logout |
+| 5 | **Voice Assistant** | `/voice` | `VoiceAssistantPage` | No | Protected | Live Gemini WebSocket (`16kHz` PCM / Hinglish text), barge-in, pending drafts |
+| 6 | **Product Clarification** | `/voice/clarify` | `ProductClarificationPage` | No | Protected | Disambiguate multi-variant voice product matches before staging |
+| 7 | **Transaction Confirmation** | `/voice/confirm` | `TransactionConfirmationPage` | No | Protected | Mandatory human review & idempotent commit for voice/manual proposals |
+| 8 | **Inventory** | `/inventory` | `InventoryPage` | Yes (`Stock`) | Protected | Search, `All Items` / `Low Stock` / `Out of Stock` tabs, add/edit product, adjust stock |
+| 9 | **Sales** | `/sales` | `SalesPage` | Yes (`Sales`) | Protected | Quick Bill creation, collections summary, sales history & sale reversal |
+| 10 | **Udhaar Ledger** | `/udhaar` | `UdhaarLedgerPage` | Yes (`Udhaar`) | Protected | Add/edit customers, search khata, record credits/payments, immutable ledger |
+| 11 | **Purchase Orders** | `/purchase-orders` | `PurchaseOrdersPage` | No | Protected | Add suppliers, create/edit/submit/cancel draft POs with approval threshold |
+| 12 | **Approval Center** | `/approvals` | `ApprovalCenterPage` | No | Protected | Owner approve/reject workflow for high-value POs & credit overrides |
+| 13 | **Activity & AI Analytics** | `/activity` | `ActivityAnalyticsPage` | No | Protected | Audit logs, Gemini token/modality breakdown, latency & estimated INR cost |
 
 ---
 
 ## 2. Detailed Screen Breakdown
 
-### 1. Login / Store Setup (`StoreSetupPage`)
-- **UI Elements:** Brand header (`graphic_eq` + `VyaparVoice AI`), Store Setup card with `Store name` input, `Owner name` input, 3-option segmented language selector (`हिंदी`, `Hinglish`, `English`), `Load sample store data` toggle/banner (`42 products, 9 udhaar accounts, 2 POs`), primary CTA `Open Store Dashboard`.
-- **Navigation:** Submits setup and navigates to `/` (`HomeDashboardPage`). Also reachable by tapping the language pill in the top header of main screens.
-- **Backend APIs:**
-  - `GET /api/v1/store` (check if store is already initialized)
-  - `POST /api/v1/store/setup` (create/update store profile, owner name, preferred voice language, optionally seed sample dataset on explicit user selection)
+### 1. Store Login (`/login` → `LoginPage`)
+- **UI Elements:** Store email & password form, validation & expired-session alert banner, sign-in CTA, link to `/register` preserving intended post-login destination.
+- **Backend API:** `POST /api/v1/auth/login`
 
-### 2. Home Dashboard (`HomeDashboardPage`)
-- **UI Elements:**
-  - Shared top bar (store name, greeting `Namaste, {ownerName}`, language pill → `/setup`, bell badge with pending approval count → `/approvals`).
-  - Hero `VyaparVoice Assistant` teal card with `insights` button (→ `/activity`), inverted pill `Tap to Speak (Bolna Shuru Karein)` (→ `/voice`), and quick-start prompt chips (`"Sharma ji ne ₹500 diye"`, `"2kg Aashirvaad Atta becha"`).
-  - 2×2 KPI summary grid:
-    - `Today's Sales` → `/sales`
-    - `Pending Udhaar` → `/udhaar`
-    - `Stock Alerts` → `/inventory?filter=low`
-    - `Purchase Orders` → `/purchase-orders`
-  - `Needs Your Attention` section: `Approvals Pending` interactive card (→ `/approvals`) + `Last Voice Action` status card (→ `/voice/confirm` or action detail).
-  - 5-item fixed bottom navigation bar.
-- **Backend APIs:**
-  - `GET /api/v1/dashboard/summary` (aggregated real DB metrics: today's sales total & bill count, total pending udhaar & customer count, low-stock item count, draft PO count & estimated total, pending approvals count, latest voice action log).
+### 2. Store Registration (`/register` → `RegisterPage`)
+- **UI Elements:** Store name, owner name, login email, password, language preference, optional default thresholds; redirects cleanly into the authenticated workspace upon creation.
+- **Backend API:** `POST /api/v1/auth/register`
 
-### 3. Voice Assistant (`VoiceAssistantPage`)
-- **UI Elements:**
-  - Top bar: back button (→ `/`), live connection & latency badge (`Online • ~140ms`), language switcher (`translate Hinglish`).
-  - Live voice state indicator tabs/pills (`Listening`, `Thinking`, `Speaking`, `Interrupted`).
-  - Conversation transcript stream:
-    - Shopkeeper speech bubble
-    - AI assistant card with `Review structured summary` link (→ `/voice/confirm`)
-    - Inline recorded confirmation pill (`check_circle Payment Recorded`)
-    - Barge-in / interruption indicator (`Interrupted mid-reply` with `front_hand` icon showing live correction handling)
-  - Bottom voice dock: active listening/speaking status, central `mic` toggle button, shortcut chips (`Confirmations` → `/voice/confirm`, `Clarify` → `/voice/clarify` when ambiguity exists).
-- **Voice & Gemini Live Interaction:** **Core live audio/text turn loop.** Streams mic audio (PCM 16kHz) or text fallback over WebSocket to the Spring Boot Gemini Live proxy/orchestrator, receives streamed audio/text + structured tool-call proposals, supports barge-in cancellation.
-- **Backend APIs:**
-  - `WS /api/v1/voice/live` (real-time Gemini Live session proxy + intent/tool extraction + barge-in support)
-  - `POST /api/v1/voice/interpret` (text/transcript fallback endpoint returning proposed action draft, clarification candidates, or approval requirement)
+### 3. Home Dashboard (`/` → `HomeDashboardPage`)
+- **UI Elements:** Sticky store bar (`AppShell`), hero **VyaparVoice Assistant** teal card (`Start Live Voice` / `Tap to Speak`, quick prompt chips, link to `/activity`), 2×2 KPI summary grid (`Today's Sales`, `Pending Udhaar`, `Stock Alerts`, `Purchase Orders`), pending approvals callout, and recent store activity preview.
+- **Backend APIs:** `GET /api/v1/stores/current`, `GET /api/v1/approvals?status=PENDING`, `GET /api/v1/sales/summary`, `GET /api/v1/products/low-stock`, `GET /api/v1/purchase-orders`, `GET /api/v1/activity`
 
-### 4. Product Clarification (`ProductClarificationPage`)
-- **UI Elements:**
-  - Header: back (→ `/voice`), `Clarify Product`, match count badge (`3 Matches`).
-  - Context banner: `You said` + quoted transcript (`"2 Maggi packets"`) + helper copy.
-  - Radio-style selectable product variant cards (`Maggi 2-Min Masala 70g`, `SKU-1055 • 36 pkts in stock • ₹14 per pkt`, etc.).
-  - Footer CTAs: `Add {qty}x {selectedProduct} (₹{lineTotal})` (→ `/voice/confirm`) and `Speak Again` (→ `/voice`).
-- **Voice & Confirmation:** Triggered when backend SKU resolution finds multiple fuzzy/ambiguous product matches. Shopkeeper can tap a variant or speak again to narrow down.
-- **Backend APIs:**
-  - `GET /api/v1/products/search?q=...`
-  - `POST /api/v1/voice/drafts/{draftId}/select-product` (binds chosen `productId` and recomputes draft line total + stock/credit checks)
+### 4. Store Setup (`/setup` → `StoreSetupPage`)
+- **UI Elements:** Edit store name, owner name, preferred voice language (`hi`, `hinglish`, `en`), `poApprovalLimitInr`, `defaultCreditLimitInr`, `poConfirmationPolicy`, plus account logout trigger.
+- **Backend APIs:** `GET /api/v1/stores/current`, `PUT /api/v1/stores/current`, `POST /api/v1/auth/logout`
 
-### 5. Transaction Confirmation (`TransactionConfirmationPage`)
-- **UI Elements:**
-  - Header: back (→ `/voice`), `Confirm Transaction`, quick `mic` button.
-  - Original voice transcript banner (`You said (Hinglish)`).
-  - Structured summary `card-elevated`: Action Type (`Udhaar Payment Received` / `Quick Sale` / `Credit Sale` / `PO Draft`), `Ready` or `Approval Required` status badge, key-value breakdown (`Amount Received`, `Customer`, `Previous Balance`, `New Balance`, `Payment Mode` — or bill line items for sales).
-  - Feedback banner (success confirmation or rule warning/approval notice).
-  - Footer CTAs: `Confirm ₹{amount} Payment` / `Confirm Bill` (executes backend commit) and `Cancel` (discards draft and returns to `/voice` or `/`).
-- **Voice & Confirmation:** **Mandatory human-in-the-loop gate.** AI drafts never mutate inventory, sales, or udhaar directly without explicit user confirmation here (or owner approval in Approval Center if a policy threshold is exceeded).
-- **Backend APIs:**
-  - `GET /api/v1/voice/drafts/{draftId}`
-  - `POST /api/v1/voice/drafts/{draftId}/confirm` (server-side validation, transactional DB write, or escalates to Approval Center if threshold breached)
-  - `POST /api/v1/voice/drafts/{draftId}/cancel`
+### 5. Voice Assistant (`/voice` → `VoiceAssistantPage`)
+- **UI Elements:** Pinned live pipeline indicator (`Listening`, `Thinking`, `Speaking`, `Waiting for Confirmation`), processing status + elapsed timer, independently scrolling conversation transcript stream, tool execution progress badges, inline staged draft/clarification recovery cards, mic toggle + `Interrupt` button, Hinglish/Hindi/English selector, text fallback input, and session token/cost summary.
+- **Voice & Gemini Integration:** Acquires single-use WS ticket, streams `16 kHz` PCM frames with `VoiceAudioGate` (`800ms` hangover + `speech_ended`), plays `24 kHz` PCM audio via `PcmAudioPlayer`, and displays captions sourced from `outputTranscription`.
+- **Backend APIs:** `GET /api/v1/voice/status`, `GET /api/v1/voice/drafts/pending`, `POST /api/v1/auth/ws-ticket`, `WS /api/v1/voice/live?ticket=...`
 
-### 6. Inventory (`InventoryPage`)
-- **UI Elements:**
-  - Shared top bar + bottom nav (`Stock` active).
-  - Title `Stock & Inventory` + `Reorder` pill button (→ `/purchase-orders`).
-  - `input-field-icon` search bar (`Search products or SKU`).
-  - `tabs-horizontal` filter (`All Items (N)` / `Low Stock (M)`).
-  - Product list cards: product name, `Low Stock` warning badge when `stockQty <= reorderLevel`, `SKU-xxxx • N units left`, unit price `₹... per unit`.
-- **Backend APIs:**
-  - `GET /api/v1/products?search=&lowStockOnly=`
-  - `POST /api/v1/products` / `PATCH /api/v1/products/{id}` (stock adjustments / item maintenance)
+### 6. Product Clarification (`/voice/clarify` → `ProductClarificationPage`)
+- **UI Elements:** Spoken transcript/query header, candidate variant cards (SKU, live stock, unit price) without auto-selection, quick variant selection CTA routing directly into confirmation.
+- **Backend APIs:** `GET /api/v1/voice/drafts/{id}`, `GET /api/v1/products/search?q=...`, `POST /api/v1/voice/drafts/{id}/select-product`
 
-### 7. Sales (`SalesPage`)
-- **UI Elements:**
-  - Shared top bar + bottom nav (`Sales` active).
-  - Title `Recent Sales` + `New Bill` mic button (→ `/voice?intent=sale`).
-  - Today's Total summary card (`₹14,850`, bill count, split by `UPI` vs `Cash` / `Udhaar`).
-  - `Transaction History` list of bill cards: Bill `#1084 • Customer`, timestamp + channel (`Recorded via Voice` / `Quick Bill`), total `₹`, itemized summary, payment mode badge (`UPI Paid`, `Added to Udhaar`, `Cash Paid`).
-- **Backend APIs:**
-  - `GET /api/v1/sales?date=today`
-  - `GET /api/v1/sales/{id}`
-  - `POST /api/v1/sales` (also invoked internally by confirmed voice draft commit)
+### 7. Transaction Confirmation (`/voice/confirm` → `TransactionConfirmationPage`)
+- **UI Elements:** Structured review card for `SALE`, `PAYMENT`, `CREDIT`, `STOCK_ADJUSTMENT`, or `PURCHASE_ORDER` proposals (with editable sale line quantities where applicable), explicit **Confirm** CTA committing with `Idempotency-Key`, read-only display if already confirmed/cancelled/escalated, and **Cancel Draft** CTA.
+- **Backend APIs:** `GET /api/v1/voice/drafts/{id}`, `POST /api/v1/voice/drafts/{id}/confirm-result`, `POST /api/v1/voice/drafts/{id}/cancel`, plus respective commit endpoint (`POST /api/v1/sales`, `POST /api/v1/customers/{id}/payments`, `POST /api/v1/customers/{id}/credits`, `POST /api/v1/products/{id}/stock-adjustments`, or `POST /api/v1/purchase-orders` + `/submit`).
 
-### 8. Udhaar Ledger (`UdhaarLedgerPage`)
-- **UI Elements:**
-  - Shared top bar + bottom nav (`Udhaar` active).
-  - Title `Udhaar Ledger` + `Record Payment` mic button (→ `/voice?intent=udhaar_payment`).
-  - `Total Pending Udhaar` summary card (`₹18,450`, `₹... collected today`).
-  - Customer khata cards:
-    - Customer / shop name, contact phone, remaining balance (`₹700 Remaining`), `Near Limit` badge when close to credit limit.
-    - Breakdown when relevant (`Previous`, `Paid Today`, `Remaining`).
-    - Action buttons: `Record Payment` (opens confirmation/payment flow), `Remind` (generates WhatsApp/SMS reminder payload), or `Review Limit Override` (→ `/approvals`).
-- **Backend APIs:**
-  - `GET /api/v1/udhaar/customers`
-  - `GET /api/v1/udhaar/customers/{id}/ledger`
-  - `POST /api/v1/udhaar/customers/{id}/payments`
-  - `POST /api/v1/udhaar/customers/{id}/remind`
+### 8. Inventory (`/inventory` → `InventoryPage`)
+- **UI Elements:** Search bar (`Search products, SKU, or Hinglish alias`), segmented filter tabs (`All Items`, `Low Stock`, `Out of Stock` with count badges), pagination on `All Items`, `Add Item` form, selected product details panel with `Edit Product` form (without editable `stockQty`) and separate controlled `Adjust Stock` form.
+- **Backend APIs:** `GET /api/v1/products`, `GET /api/v1/products/search?q=`, `GET /api/v1/products/low-stock`, `GET /api/v1/products/out-of-stock`, `GET /api/v1/products/{id}`, `GET /api/v1/products/{id}/stock`, `POST /api/v1/products`, `PUT /api/v1/products/{id}`, `POST /api/v1/products/{id}/stock-adjustments`
 
-### 9. Purchase Orders (`PurchaseOrdersPage`)
-- **UI Elements:**
-  - Header: back (→ `/`), `Purchase Orders`, quick `mic` button (→ `/voice?intent=purchase_order`).
-  - `tabs-with-icon` (`Drafts (N)` with `edit_note`, `Ordered (M)` with `local_shipping`).
-  - PO cards: PO code (`PO-204`), supplier name (`Mahavir Wholesalers`), status badge (`Needs Approval`, `Draft`, `In Transit`), line-item summary, `Estimated Total` / `Order Total`, and CTA (`Review & Approve` → `/approvals`, `Place Order` → submits draft within policy limit).
-- **Backend APIs:**
-  - `GET /api/v1/purchase-orders?status=`
-  - `POST /api/v1/purchase-orders` (draft creation / auto-draft from low stock)
-  - `POST /api/v1/purchase-orders/{id}/place` (validates threshold; commits order if `<= ₹10,000` or routes to Approval Center if `> ₹10,000`)
+### 9. Sales (`/sales` → `SalesPage`)
+- **UI Elements:** Quick Bill creator (multi-item product/qty builder, Walk-in or Udhaar customer selection, `CASH` / `UPI` / `UDHAAR` mode, idempotency protection), daily summary breakdown (`moneyCollectedTotalInr`, payment splits, pending approvals, reversed sales), status/mode filters, and audited **Cancel / Reverse Sale** workflow.
+- **Backend APIs:** `GET /api/v1/sales/summary`, `GET /api/v1/sales`, `GET /api/v1/sales/recent`, `GET /api/v1/sales/{id}`, `POST /api/v1/sales`, `POST /api/v1/sales/{id}/cancel`
 
-### 10. Approval Center (`ApprovalCenterPage`)
-- **UI Elements:**
-  - Header: back (→ `/`), `Approval Center`, amber `badge-numeric` + `Pending` label (`2 Pending`).
-  - Explanatory helper card: *"High-value orders and credit-limit overrides require owner approval before VyaparVoice executes them."*
-  - Approval cards (`card-action`):
-    - **High-Value Purchase Order** (`PO-204 • Mahavir Wholesalers`, `Order Amount (Limit ₹10,000)`, original voice request quote, `Approve Order` / `Reject`).
-    - **Udhaar Credit-Limit Override** (`Verma Dairy & Sweets`, `Current Udhaar / limit`, `New Bill Requested`, `Approve Override` / `Reject`).
-- **Confirmation / Authority:** **Strict backend-enforced approval gate.** Approving or rejecting executes inside a database transaction, updates the underlying PO or pending sale/udhaar ledger, and writes an audit record.
-- **Backend APIs:**
-  - `GET /api/v1/approvals?status=PENDING`
-  - `POST /api/v1/approvals/{id}/approve`
-  - `POST /api/v1/approvals/{id}/reject`
+### 10. Udhaar Ledger (`/udhaar` → `UdhaarLedgerPage`)
+- **UI Elements:** Pending udhaar summary, customer search, `+ Add Customer` & `Edit Customer` forms (never mutating `currentBalanceInr`), selected khata detail panel with ledger reconciliation badge, `Record Payment` / `Add Credit` entry forms, `Review in Confirmation Screen` handoff, and paginated immutable ledger history.
+- **Backend APIs:** `GET /api/v1/customers`, `GET /api/v1/customers/search?q=`, `GET /api/v1/customers/payments/recent`, `POST /api/v1/customers`, `PUT /api/v1/customers/{id}`, `GET /api/v1/customers/{id}`, `GET /api/v1/customers/{id}/balance`, `GET /api/v1/customers/{id}/ledger`, `POST /api/v1/customers/{id}/credits`, `POST /api/v1/customers/{id}/payments`
 
-### 11. Activity & Analytics (`ActivityAnalyticsPage`)
-- **UI Elements:**
-  - Header: back (→ `/`), title **`Activity & AI Cost`**.
-  - 2×2 AI Telemetry KPI grid:
-    - `Today's AI Actions` (total, succeeded vs failed)
-    - `Average / Sample Latency` (`~310ms`, clearly labeled from actual logged requests)
-    - `Success Rate` (`%` over last 24h)
-    - `Estimated AI Cost` (`₹` total & average `₹/action` computed from actual Gemini usage metadata / token rates)
-  - `Unit Economics (Monthly)` card: Subscription Price, Monthly AI Cost, Infrastructure Cost, Estimated Gross Margin (`%` + `₹ / store`).
-  - `Recent AI Actions` log list: action type + entity, timestamp + language/channel, `Success`/`Failed` badge, transcript or error summary, `mono-sm` `Latency` and `Cost` per action.
-- **Backend APIs:**
-  - `GET /api/v1/activity/summary` (real aggregated metrics from `ai_action_logs` + configurable unit-economics constants)
-  - `GET /api/v1/activity/logs?limit=20`
+### 11. Purchase Orders (`/purchase-orders` → `PurchaseOrdersPage`)
+- **UI Elements:** Threshold notice (`approvalThreshold`), `+ Add Supplier` modal/form (auto-selecting newly created supplier in draft form), `+ New Draft` / `Edit Draft` multi-line PO form, status filter tabs (`ALL`, `DRAFT`, `PENDING_APPROVAL`, `CONFIRMED`, `APPROVED`, `REJECTED`, `CANCELLED`), idempotent submit & cancel actions.
+- **Backend APIs:** `GET /api/v1/suppliers`, `POST /api/v1/suppliers`, `GET /api/v1/purchase-orders`, `POST /api/v1/purchase-orders`, `PUT /api/v1/purchase-orders/{id}`, `POST /api/v1/purchase-orders/{id}/submit`, `POST /api/v1/purchase-orders/{id}/cancel`
+
+### 12. Approval Center (`/approvals` → `ApprovalCenterPage`)
+- **UI Elements:** Pending / historical status tabs, approval cards for `PURCHASE_ORDER` and `CREDIT_LIMIT_OVERRIDE` requests displaying amount vs. limit and voice transcript context, owner-enforced **Approve** & **Reject** actions with optional/required decision reason.
+- **Backend APIs:** `GET /api/v1/approvals?status=`, `GET /api/v1/approvals/{id}`, `POST /api/v1/approvals/{id}/approve`, `POST /api/v1/approvals/{id}/reject`
+
+### 13. Activity & AI Analytics (`/activity` → `ActivityAnalyticsPage`)
+- **UI Elements:** Measured AI session metrics (`totalActions`, success/failure counts, average first-response latency, tool latency, modality token counts, `EXACT` / `RANGE` / `UNAVAILABLE` estimated INR cost), pricing rates transparency panel, AI action telemetry history with per-turn diagnostics, and general store audit logs.
+- **Backend APIs:** `GET /api/v1/activity`, `GET /api/v1/activity/ai-telemetry`
 
 ---
 
-## 3. Reusable Frontend Components
+## 3. Shared Frontend Infrastructure & Components
 
-| Component | File Path (`frontend/src/components/...`) | Role & Layout |
+| Component / Module | File Path (`frontend/src/...`) | Responsibility |
 | :--- | :--- | :--- |
-| `AppShell` | `layout/AppShell.tsx` | Shared `max-w-md` canvas, sticky store header, optional 5-slot bottom nav |
-| `FlowHeader` | `layout/FlowHeader.tsx` | Back button + page title + optional right badge/mic action |
-| `BottomNav` | `layout/BottomNav.tsx` | 5-column fixed bar with raised center `mic` button |
-| `StatusBadge` | `ui/StatusBadge.tsx` | `badge-numeric`, `badge-success`, `badge-warning`, `badge-error`, `badge-dot` |
-| `Button` | `ui/Button.tsx` | `button-primary`, `button-secondary`, `button-icon`, `button-with-icon`, `button-hero-inverted` |
-| `Card` | `ui/Card.tsx` | `card-elevated`, `card-action`, `card-interactive` |
-| `InputField` | `ui/InputField.tsx` | `input-field-text`, `input-field-icon` |
-| `SegmentedTabs` | `ui/SegmentedTabs.tsx` | `tabs-horizontal`, `tabs-with-icon` |
-| `CurrencyText` | `ui/CurrencyText.tsx` | `₹` Indian formatting (`en-IN`) + `tabular-nums` |
-| `VoiceWaveformDock` | `voice/VoiceWaveformDock.tsx` | Listening/Thinking/Speaking/Interrupted state pills + mic toggle |
+| `AppRoutes` / `App` | `app/App.tsx` | Route configuration, startup `VITE_API_BASE_URL` validation |
+| `AuthContext` | `app/AuthContext.tsx` | JWT + store session state, tab-scoped `sessionStorage` restore (`/auth/me`), expiry timer |
+| `StoreContext` | `app/StoreContext.tsx` | Active store metadata and pending approval badge count |
+| `ProtectedRoute` | `components/ProtectedRoute.tsx` | Auth guard redirecting unauthenticated users cleanly to `/login` |
+| `AppShell` | `components/layout/AppShell.tsx` | Responsive mobile `max-w-md` canvas + bottom nav / desktop rail navigation |
+| `FlowHeader` | `components/layout/FlowHeader.tsx` | Focused flow header with back link, title, and optional right slot |
+| `StateBanner` | `components/StateBanner.tsx` | `LoadingCard`, `ErrorBanner`, `SuccessBanner`, `EmptyStateCard` |
+| `StatusBadge` | `components/StatusBadge.tsx` | Color-coded status pills (`neutral`, `primary`, `success`, `warning`, `error`) |
+| `apiConfig` / `apiClient` | `config/apiConfig.ts`, `services/apiClient.ts` | Centralized REST/WS URL builders, Bearer + `X-Store-Id` injection, error mapping |
+| `vyaparApi` | `services/vyaparApi.ts` | Typed REST client namespaces (`authApi`, `storeApi`, `productApi`, `salesApi`, `udhaarApi`, `supplierApi`, `purchaseOrderApi`, `approvalApi`, `activityApi`, `voiceApi`) |
+| `voiceAudio` / `voiceSocket` | `services/voiceAudio.ts`, `services/voiceSocket.ts` | PCM16 mic capture, `VoiceAudioGate`, `PcmAudioPlayer`, authenticated WS ticket lifecycle |

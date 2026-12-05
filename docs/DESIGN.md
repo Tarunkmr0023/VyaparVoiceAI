@@ -1,36 +1,38 @@
 # VyaparVoice AI — Design System Specification
 
-> **Source of Truth:** VyaparVoice AI Design System tokens and layout rules defined in this document and `frontend/tailwind.config.ts`.
-> **Preservation Rule:** All screens and React components must faithfully implement the visual system, tokens, copy conventions, and layouts documented below rather than falling back to a generic enterprise dashboard.
+> **Source of Truth:** Visual tokens and Tailwind utility scales defined in `frontend/tailwind.config.ts` and `frontend/src/styles/index.css`.
+> **Preservation Rule:** All screens and React components implement this kirana-focused visual system, currency/number formatting, and bilingual Hinglish copy conventions rather than generic enterprise templates.
 
 ---
 
 ## 1. Visual Theme & Atmosphere
 
-**VyaparVoice AI** is a warm, trustworthy, voice-first mobile retail assistant designed for Indian kirana store owners, small retailers, and local distributors. Shopkeepers use it on Android phones and tablets in bright, busy retail environments—often one-handed.
+**VyaparVoice AI** is a warm, trustworthy, voice-first mobile retail assistant designed for Indian kirana store owners, small retailers, and local distributors. Shopkeepers use it on Android phones, tablets, and desktop counters—often one-handed.
 
 - **Canvas & Contrast:** Crisp white (`#FFFFFF`) cards resting on a soft neutral-mint canvas (`#F7FAF8`) separated by `1px` `outline-variant` (`#BDC9C6`) hairlines rather than heavy drop shadows.
-- **Primary Accent:** Deep **Vyapar Teal** (`#005C55` / `#0F766E`) anchors the prominent Voice Assistant microphone action, primary CTAs, active tabs, and bottom navigation state.
+- **Primary Accent:** Deep **Vyapar Teal** (`#005C55` / `#0F766E`) anchors the Voice Assistant microphone action, primary CTAs, active tabs, and navigation highlights.
 - **Secondary Accent:** Warm **Saffron Amber** (`#904D00` / container `#FFDCC3`) highlights pending *udhaar* (customer credit), low-stock alerts, and owner approval badges.
 - **Voice & Content Strategy:**
-  - Warm, respectful *munim* (trusted store accountant) tone in natural **Hindi, Hinglish, and English**.
+  - Warm, respectful *munim* (store accountant) tone in natural **Hindi, Hinglish, and English**.
   - Always use **Udhaar** (never "Accounts Receivable"), **Kirana / Store** (never "Tenant"), **Purchase Order / PO**, and **Approval**.
-  - Action-oriented button labels naming the outcome (`Confirm ₹500 Payment`, `Approve Order`, `Bolke Record Karein`).
+  - Action-oriented button labels naming the outcome (`Confirm ₹500 Payment`, `Approve Order`, `Start Live Voice`).
   - Sentence case for headings, labels, and assistant replies; Title Case for store names, customer names, and product titles.
-  - All INR (`₹`) amounts use Indian comma grouping (`₹1,200`, `₹14,850`) and `tabular-nums`.
+  - All INR (`₹`) amounts use Indian comma grouping (`en-IN`, e.g., `₹1,200`, `₹14,850`) and `tabular-nums`.
 
 ---
 
 ## 2. Color Tokens
+
+Defined in `frontend/tailwind.config.ts`:
 
 ### Semantic Status Tokens
 | Token | Hex | On-Token | Container | On-Container | Usage |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `success` | `#15803D` | `#FFFFFF` | `#DCFCE7` | `#14532D` | Recorded payments, online dot, confirmed actions |
 | `warning` | `#B45309` | `#FFFFFF` | `#FEF3C7` | `#78350F` | Low stock alerts, approval needed badges |
-| `error` (light) | `#BA1A1A` | `#FFFFFF` | `#FFDAD6` | `#93000A` | Failed voice/AI actions, rejections |
+| `light-error` | `#BA1A1A` | `#FFFFFF` | `#FFDAD6` | `#93000A` | Failed voice/AI actions, out-of-stock alerts, rejections |
 
-### Light Theme Tokens (Default Active UI)
+### Active Light Theme Tokens
 | Role | Token | Hex |
 | :--- | :--- | :--- |
 | Primary | `light-primary` | `#005C55` |
@@ -64,26 +66,13 @@
 | Inverse On Surface | `light-inverse-on-surface` | `#EEF1F0` |
 | Inverse Primary | `light-inverse-primary` | `#80D5CB` |
 
-### Dark Theme Tokens
-| Role | Token | Hex |
-| :--- | :--- | :--- |
-| Primary / Container | `dark-primary` / `dark-primary-container` | `#80D5CB` / `#0F766E` |
-| On Primary / Container | `dark-on-primary` / `dark-on-primary-container` | `#003733` / `#A3FAEF` |
-| Secondary / Container | `dark-secondary` / `dark-secondary-container` | `#FFB77D` / `#6E3900` |
-| On Secondary / Container | `dark-on-secondary` / `dark-on-secondary-container` | `#4D2600` / `#FFDCC3` |
-| Tertiary / Container | `dark-tertiary` / `dark-tertiary-container` | `#FFB598` / `#72361B` |
-| Error / Container | `dark-error` / `dark-error-container` | `#FFB4AB` / `#93000A` |
-| Background / Surface | `dark-background` / `dark-surface` | `#101414` |
-| Surface Containers | `lowest` / `low` / `default` / `high` / `highest` | `#0B0F0E` / `#181C1C` / `#1C2020` / `#262B2A` / `#313635` |
-| On Surface / Variant | `dark-on-surface` / `dark-on-surface-variant` | `#E0E3E1` / `#BDC9C6` |
-| Outline / Variant | `dark-outline` / `dark-outline-variant` | `#889391` / `#3E4947` |
-
 ---
 
 ## 3. Typography
 
-- **Display & Headings:** `Mulish` (`700`, `800`) — friendly, geometric clarity for store titles, KPI totals, and screen headings.
-- **UI & Transcripts:** `Instrument Sans` (`400`, `500`, `600`, `700`) — transactional copy, Hinglish voice transcripts, buttons, and metadata.
+Loaded via Google Fonts in `frontend/index.html` and configured in `frontend/tailwind.config.ts`:
+- **Display & Headings:** `Mulish` (`700`, `800`) — store titles, KPI totals, and screen headings.
+- **UI & Transcripts:** `Instrument Sans` (`400`, `500`, `600`, `700`) — transactional copy, Hinglish transcripts, buttons, and metadata.
 - **Code, SKUs & Telemetry:** `Spline Sans Mono` (`500`) — SKU codes (`SKU-1042`), order codes (`PO-204`), and AI latency/cost values (`280ms`, `₹0.18`).
 - **Icons:** `Material Symbols Outlined` (`wght 100..700, FILL 0..1`).
 
@@ -121,65 +110,38 @@
 | `sm` | `6px` | Compact chips / micro containers |
 | `DEFAULT` | `10px` | General containers |
 | `md` | `12px` | Text inputs and secondary tiles |
-| `lg` | `16px` | Primary cards (`card-elevated`, `card-action`, `card-interactive`) |
+| `lg` | `16px` | Primary cards (`rounded-lg bg-light-surface-container-lowest border`) |
 | `xl` | `24px` | Hero assistant surfaces / sheets |
-| `full` | `9999px` | Primary buttons, search pill inputs, segmented tabs, status badges, floating mic button |
+| `full` | `9999px` | Primary pill buttons, search inputs, segmented tabs, status badges, floating mic button |
 
 ### Elevation & Depth
 - Tonal layering (`#F7FAF8` canvas → `#FFFFFF` cards) + `1px` `outline-variant` (`#BDC9C6`) borders.
-- Soft shadow (`shadow-md`) is reserved for floating dock elements—specifically the raised center Voice Assistant microphone button (`w-14 h-14 -mt-6`) and hero/confirmation action surfaces.
+- Soft shadow is reserved for floating dock elements—specifically the raised center Voice Assistant microphone button (`w-14 h-14 -mt-6`) on mobile.
 
 ### Motion Tokens
 | Token | Duration | Delay | Easing | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | `state-change` | `120ms` | `0ms` | `ease-out` | Button presses, tab switches, hover/active states |
-| `surface-enter` | `240ms` | `0ms` | `cubic-bezier(0.2, 0, 0, 1)` | Voice listening rings, confirmation sheets |
-| `surface-exit` | `160ms` | `0ms` | `cubic-bezier(0.3, 0, 1, 1)` | Sheet/modal dismissal |
+| `surface-enter` | `240ms` | `0ms` | `cubic-bezier(0.2, 0, 0, 1)` | Voice listening indicators, confirmation banners |
+| `surface-exit` | `160ms` | `0ms` | `cubic-bezier(0.3, 0, 1, 1)` | Dismissal transitions |
 
 Respect `prefers-reduced-motion` and animate only `transform`, `opacity`, and `color`.
 
 ---
 
-## 5. Canonical Components
+## 5. Canonical Component Patterns
 
-Standardized UI component patterns and Tailwind class recipes:
-1. **Badge (`badge`)**
-   - `badge-numeric`: `min-w-[24px] h-6 px-2 rounded-full bg-light-secondary text-light-on-secondary tabular-nums`
-   - `badge-success`: `px-2.5 py-1 rounded-full bg-success-container text-on-success-container` + `check_circle` icon
-   - `badge-warning`: `px-2.5 py-1 rounded-full bg-warning-container text-on-warning-container` + `warning` icon
-   - `badge-error`: `px-2.5 py-1 rounded-full bg-light-error-container text-light-on-error-container` + `error` icon
-   - `badge-dot`: `w-2.5 h-2.5 rounded-full bg-success` (`aria-label="Online"`)
-2. **Button (`button`)**
-   - `button-primary`: `min-h-[48px] px-6 py-3 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container active:scale-[0.98]`
-   - `button-secondary`: `min-h-[48px] px-6 py-3 rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant`
-   - `button-primary-disabled`: `min-h-[48px] px-6 py-3 rounded-full bg-light-surface-container-high text-light-outline cursor-not-allowed`
-   - `button-icon`: `w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface`
-   - `button-with-icon`: `min-h-[48px] px-5 py-3 rounded-full bg-light-primary text-light-on-primary gap-2`
-   - `button-hero-inverted` (used on Home Dashboard teal hero card): white pill CTA (`bg-light-surface-container-lowest text-light-primary`)
-3. **Card (`card`)**
-   - `card-elevated`: `rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-3`
-   - `card-action`: `card-elevated` with header badge (`Approval Needed` / `Pending` / `Near Limit`) + `footer` dual action buttons (`Approve Order` / `Review` / `Record Payment` / `Remind`)
-   - `card-interactive` / `card-interactive-2`: clickable row/KPI card with `hover:bg-light-surface-container-low` transition
-4. **Input Field (`input-field`)**
-   - `input-field-text`: `min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant focus:border-light-primary focus:ring-1 focus:ring-light-primary`
-   - `input-field-icon`: `min-h-[48px] pl-11 pr-4 py-3 rounded-full` search input with leading `search` Material Symbol
-5. **Tabs (`tabs`)**
-   - `tabs-horizontal`: pill-track segmented tabs (`p-1 rounded-full bg-light-surface-container border border-light-outline-variant`) with active pill `bg-light-primary text-light-on-primary`
-   - `tabs-with-icon`: segmented tabs with `18px` Material Symbols (`edit_note` Drafts, `local_shipping` Ordered)
+1. **Badges (`StatusBadge.tsx`):** Pill badges (`rounded-full`, `neutral`, `primary`, `warning`, `success`, `error`) with optional leading Material Symbol (`14px`) and numeric notification counters (`tabular-nums`).
+2. **State Banners (`StateBanner.tsx`):** `LoadingCard`, `ErrorBanner` (with optional retry), `SuccessBanner`, and `EmptyStateCard`.
+3. **Buttons:** Minimum `44px`–`48px` tap targets (`rounded-full`) for primary teal CTAs (`bg-light-primary text-light-on-primary`), secondary outlined pills (`bg-light-surface-container-lowest border border-light-outline-variant`), and icon action buttons (`w-11 h-11`).
+4. **Inputs & Search:** `min-h-[48px]` inputs (`rounded-md` for forms, `rounded-full` with leading `search` icon for catalog/customer search).
+5. **Segmented Filter Tabs:** Pill-track containers (`rounded-full bg-light-surface-container border p-1`) with active pill `bg-light-primary text-light-on-primary` (used in Inventory `All Items` / `Low Stock` / `Out of Stock`, Sales status/mode filters, and Udhaar Credit/Payment switcher).
 
 ---
 
 ## 6. Responsive & Layout Rules
 
-- **Primary Mobile Shell:** The primary mobile layout targets a `390px` phone width inside `<div class="min-h-screen max-w-md mx-auto flex flex-col bg-light-surface ...">`.
-- **Desktop/Tablet Expansion (Design System Rule):** Keep the mobile-first single-column `max-w-md` shell as the core phone experience (or centered responsive shell / 2–3 column card grid at `md:`/`768px+` breakpoints per `DESIGN.md`: *"Fluid Grid on mobile (`390px` primary Android phone target, `16px` page margins, `12px` card gaps) that expands cleanly to a 2-column or 3-column grid on tablets (`768px+`)"*), without altering card anatomy, colors, typography, or minimum `48px` tap targets.
-- **Sticky Top Shell & Fixed Bottom Navigation:**
-  - Main hub screens (`Home Dashboard`, `Sales`, `Udhaar Ledger`, `Inventory`) include:
-    - Sticky top header (`sticky top-0 z-30`): store badge (`storefront`, e.g., `Gupta Kirana`), greeting/subtitle, language chip (links to `Login / Store Setup`), and notification bell with numeric badge (`2` → `Approval Center`).
-    - Fixed 5-column bottom navigation bar (`fixed bottom-0 left-0 right-0 max-w-md mx-auto z-30 grid grid-cols-5`, content `pb-24`):
-      1. `Home` (`home`) → Home Dashboard
-      2. `Sales` (`receipt_long`) → Sales
-      3. Center raised FAB (`-mt-6 w-14 h-14 rounded-full bg-light-primary`) → Voice Assistant (`mic`)
-      4. `Udhaar` (`menu_book`) → Udhaar Ledger
-      5. `Stock` (`inventory_2`) → Inventory
-  - Focused task/flow screens (`Login / Store Setup`, `Voice Assistant`, `Product Clarification`, `Transaction Confirmation`, `Purchase Orders`, `Approval Center`, `Activity & Analytics`) intentionally **omit** the bottom navigation bar and use a top back button (`arrow_back`) to prevent accidental navigation mid-flow.
+- **Mobile-First + Responsive Desktop Shell (`AppShell.tsx`):**
+  - On viewports `< md`, screens render inside a `max-w-md mx-auto` single-column shell with sticky header and fixed 5-slot bottom navigation bar (`Home`, `Sales`, raised center `Voice` FAB, `Udhaar`, `Stock`) on main hub pages.
+  - On `md+` screens, `AppShell` adapts cleanly to a centered `md:max-w-6xl` 2-column layout (`240px` sticky left navigation rail + fluid main content canvas), supporting split list/detail views on Inventory, Udhaar, and Sales.
+- **Focused Task Screens:** `/login`, `/register`, `/setup`, `/voice`, `/voice/clarify`, `/voice/confirm`, `/purchase-orders`, `/approvals`, and `/activity` omit the bottom navigation bar and use a `FlowHeader` back button (`arrow_back`) or contextual header to prevent accidental navigation mid-flow.
