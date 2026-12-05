@@ -1,0 +1,17 @@
+spring:
+  config:
+    import:
+      - optional:file:.env[.properties]
+      - optional:file:../.env[.properties]
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_TEST_DB:vyaparvoice_test}
+    username: ${DB_USERNAME:${POSTGRES_USER}}
+    password: ${DB_PASSWORD:${POSTGRES_PASSWORD}}
+    driver-class-name: org.postgresql.Driver
+
+vyaparvoice:
+  auth:
+    jwt-secret: ${JWT_SECRET:vyaparvoice-isolated-test-signing-secret-min-32-bytes-long}
+    demo-store-email: demo@guptakirana.in
+    demo-store-password: test-demo-store-password-123
+    allow-test-secret: true

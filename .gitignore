@@ -1,0 +1,44 @@
+# Environment secrets
+.env
+.env.local
+.env.*.local
+
+# Java / Maven
+backend/target/
+*.jar
+*.war
+*.class
+
+# Frontend / Node
+frontend/node_modules/
+frontend/dist/
+
+# IDE & OS
+.DS_Store
+.idea/
+*.iml
+.vscode/
+
+
+# Secrets and environment files
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Java / Maven
+**/target/
+
+# Node / frontend
+**/node_modules/
+**/dist/
+**/.vite/
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+*.tmp
+*.swp
