@@ -172,3 +172,38 @@ With `GEMINI_API_KEY` set in `.env`, PostgreSQL running, backend on `:8080`, and
 
 - [Design System](docs/DESIGN.md)
 - [Screen Mapping](docs/SCREEN_MAPPING.md)
+
+## Simple Architecture Diagram
+![architecture_diagram.png](docs/architecture_diagram.png)
+
+## Screenshots
+
+### Login
+![Login.png](screenshots/Login.png)
+
+### Register
+![Register.png](screenshots/Register.png)
+
+### HomePage
+![HomePage.png](screenshots/HomePage.png)
+
+### Sales
+![Sales.png](screenshots/Sales.png)
+
+### Inventory
+![Inventory.png](screenshots/Inventory.png)
+
+### Udhaar
+![Udhaar.png](screenshots/Udhaar.png)
+
+### Purchase Orders
+![PurchaseOrder.png](screenshots/PurchaseOrder.png)
+
+### Approvals
+![Approval.png](screenshots/Approval.png)
+
+### AI Activity
+![AI_Activity.png](screenshots/AI_Activity.png)
+
+### Voice Assistant
+![VoiceAssistant.png](screenshots/VoiceAssistant.png)
