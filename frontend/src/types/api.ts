@@ -6,6 +6,11 @@ export interface ApiErrorPayload {
   timestamp?: string;
 }
 
+export interface LanguageOption {
+  code: string;
+  label: string;
+}
+
 export interface PageResponse<T> {
   content: T[];
   totalElements: number;
@@ -303,6 +308,14 @@ export interface SupplierResponse {
 }
 
 export interface CreateSupplierRequest {
+  name: string;
+  contactName?: string;
+  phone?: string;
+  gstin?: string;
+  address?: string;
+}
+
+export interface UpdateSupplierRequest {
   name: string;
   contactName?: string;
   phone?: string;
@@ -623,5 +636,102 @@ export type ProposedTransaction =
       estimatedTotalInr: number;
       requiresOwnerApproval?: boolean;
       sourceTranscript?: string;
+      returnTo: string;
+    }
+  | {
+      kind: 'CREATE_PRODUCT';
+      draftId?: string;
+      sourceLabel: string;
+      sku: string;
+      name: string;
+      category?: string | null;
+      unitLabel: string;
+      unitPriceInr: number;
+      stockQty: number;
+      reorderLevel: number;
+      aliases?: string[];
+      returnTo: string;
+    }
+  | {
+      kind: 'UPDATE_PRODUCT';
+      draftId?: string;
+      sourceLabel: string;
+      productId: string;
+      previousName?: string;
+      previousPriceInr?: number;
+      sku: string;
+      name: string;
+      category?: string | null;
+      unitLabel: string;
+      unitPriceInr: number;
+      reorderLevel: number;
+      aliases?: string[];
+      returnTo: string;
+    }
+  | {
+      kind: 'CREATE_CUSTOMER';
+      draftId?: string;
+      sourceLabel: string;
+      name: string;
+      shopName?: string | null;
+      phone?: string | null;
+      creditLimitInr: number;
+      returnTo: string;
+    }
+  | {
+      kind: 'UPDATE_CUSTOMER';
+      draftId?: string;
+      sourceLabel: string;
+      customerId: string;
+      previousName?: string;
+      previousCreditLimitInr?: number;
+      name: string;
+      shopName?: string | null;
+      phone?: string | null;
+      creditLimitInr: number;
+      returnTo: string;
+    }
+  | {
+      kind: 'CREATE_SUPPLIER';
+      draftId?: string;
+      sourceLabel: string;
+      name: string;
+      contactName?: string | null;
+      phone?: string | null;
+      gstin?: string | null;
+      address?: string | null;
+      returnTo: string;
+    }
+  | {
+      kind: 'CANCEL_SALE';
+      draftId?: string;
+      idempotencyKey: string;
+      sourceLabel: string;
+      saleId: string;
+      billNumber: string;
+      customerLabel: string;
+      paymentMode: string;
+      totalAmountInr: number;
+      reason: string;
+      items?: Array<{
+        productId: string;
+        productName: string;
+        quantity: number;
+        lineTotalInr: number;
+      }>;
+      returnTo: string;
+    }
+  | {
+      kind: 'APPROVAL_DECISION';
+      draftId?: string;
+      sourceLabel: string;
+      approvalId: string;
+      requestType: string;
+      referenceId: string;
+      title: string;
+      subtitle?: string | null;
+      amountInr?: number | null;
+      decision: 'APPROVE' | 'REJECT';
+      reason?: string | null;
       returnTo: string;
     };

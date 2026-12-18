@@ -14,7 +14,7 @@ import type {
   SaleResponse,
   SaleSummaryResponse,
 } from '../../types/api';
-import { createIdempotencyKey, formatDateTime, formatInr } from '../../utils/format';
+import { createIdempotencyKey, formatDateTime, formatInr, getLocalTodayIsoRange } from '../../utils/format';
 
 interface DraftLine {
   productId: string;
@@ -30,6 +30,7 @@ export function SalesPage() {
   const [summary, setSummary] = useState<SaleSummaryResponse | null>(null);
   const [products, setProducts] = useState<ProductResponse[]>([]);
   const [customers, setCustomers] = useState<CustomerResponse[]>([]);
+  const [salesScope, setSalesScope] = useState<'TODAY' | 'TOTAL'>('TODAY');
   const [paymentFilter, setPaymentFilter] = useState<string>('ALL');
 
   const [loading, setLoading] = useState(true);
@@ -55,19 +56,29 @@ export function SalesPage() {
   const [cancellingSale, setCancellingSale] = useState(false);
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelOutcome, setCancelOutcome] = useState<CancelSaleResponse | null>(null);
+  const submitInFlightRef = useRef(false);
   const cancelInFlightRef = useRef(false);
 
   const loadSalesData = useCallback(async () => {
     setLoading(true);
     setError(null);
+    const todayRange = salesScope === 'TODAY' ? getLocalTodayIsoRange() : null;
     try {
       const [salesPage, summaryRes, productPage, customerPage] = await Promise.all([
         salesApi.list({
           paymentMode: paymentFilter === 'ALL' ? undefined : paymentFilter,
+          from: todayRange?.from,
+          to: todayRange?.to,
           page: 0,
           size: 50,
         }),
-        salesApi.summary().catch(() => null),
+        salesApi
+          .summary(
+            todayRange
+              ? { scope: 'TODAY', from: todayRange.from, to: todayRange.to, tz: todayRange.timeZone }
+              : { scope: 'TOTAL' }
+          )
+          .catch(() => null),
         productApi.list(0, 100),
         udhaarApi.listCustomers(0, 100),
       ]);
@@ -87,7 +98,7 @@ export function SalesPage() {
     } finally {
       setLoading(false);
     }
-  }, [paymentFilter]);
+  }, [paymentFilter, salesScope]);
 
   useEffect(() => {
     void loadSalesData();
@@ -123,6 +134,9 @@ export function SalesPage() {
 
   async function handleSubmitSale(e: FormEvent) {
     e.preventDefault();
+    if (submitInFlightRef.current || submitting) {
+      return;
+    }
     setSubmitError(null);
 
     if (lines.length === 0 || lines.some((l) => !l.productId || l.quantity < 1)) {
@@ -134,6 +148,7 @@ export function SalesPage() {
       return;
     }
 
+    submitInFlightRef.current = true;
     setSubmitting(true);
     try {
       // Preserves exact idempotencyKey across retries of this same logical submission
@@ -148,6 +163,11 @@ export function SalesPage() {
         idempotencyKey
       );
       setSubmitOutcome(created);
+      setShowNewForm(false);
+      setLines([{ productId: products[0]?.id ?? '', quantity: 1 }]);
+      setPaymentMode('UPI');
+      setCustomerId('');
+      setCustomerLabel('Walk-in Customer');
       // Generate a fresh key only after this logical submission succeeded so next sale is distinct
       setIdempotencyKey(createIdempotencyKey('sale'));
       await Promise.all([loadSalesData(), refreshPendingApprovals()]);
@@ -155,6 +175,7 @@ export function SalesPage() {
       // Do NOT rotate idempotencyKey on failure so retry reuses the same key
       setSubmitError(getErrorMessage(err));
     } finally {
+      submitInFlightRef.current = false;
       setSubmitting(false);
     }
   }
@@ -197,6 +218,12 @@ export function SalesPage() {
   }
 
   async function handleInspectSale(saleId: string) {
+    if (selectedSale?.id === saleId) {
+      setSelectedSale(null);
+      return;
+    }
+    setCancelTarget(null);
+    setCancelError(null);
     try {
       const detail = await salesApi.getById(saleId);
       setSelectedSale(detail);
@@ -207,6 +234,7 @@ export function SalesPage() {
 
   function openCancelDialog(sale: SaleResponse) {
     if (sale.status !== 'COMPLETED') return;
+    setSelectedSale(null);
     setCancelTarget(sale);
     setCancelReason('');
     setCancelIdempotencyKey(createIdempotencyKey('sale-cancel'));
@@ -304,29 +332,66 @@ export function SalesPage() {
   return (
     <AppShell subtitle="Sales">
       <div className="px-4 py-4 flex flex-col gap-4">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="font-headline text-headline-lg-mobile text-light-on-surface">Recent Sales</h1>
-          <button
-            type="button"
-            onClick={() => {
-              setShowNewForm((v) => !v);
-              setSubmitOutcome(null);
-              setSubmitError(null);
-            }}
-            className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
-          >
-            <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-              {showNewForm ? 'close' : 'add'}
-            </span>
-            <span>{showNewForm ? 'Close Form' : 'New Bill'}</span>
-          </button>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h1 className="font-headline text-headline-lg-mobile text-light-on-surface">
+            {salesScope === 'TODAY' ? "Today's Sales" : 'Total Sales'}
+          </h1>
+          <div className="flex items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Sales timeframe"
+              className="inline-flex p-1 rounded-full bg-light-surface-container border border-light-outline-variant gap-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={salesScope === 'TODAY'}
+                onClick={() => setSalesScope('TODAY')}
+                className={`min-h-[36px] px-3.5 rounded-full font-label text-label-sm transition-colors duration-state-change ${
+                  salesScope === 'TODAY'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'text-light-on-surface-variant hover:bg-light-surface-container-high'
+                }`}
+              >
+                Today&apos;s Sales
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={salesScope === 'TOTAL'}
+                onClick={() => setSalesScope('TOTAL')}
+                className={`min-h-[36px] px-3.5 rounded-full font-label text-label-sm transition-colors duration-state-change ${
+                  salesScope === 'TOTAL'
+                    ? 'bg-light-primary text-light-on-primary'
+                    : 'text-light-on-surface-variant hover:bg-light-surface-container-high'
+                }`}
+              >
+                Total Sales
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowNewForm((v) => !v);
+                setSubmitOutcome(null);
+                setSubmitError(null);
+              }}
+              className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change"
+            >
+              <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                {showNewForm ? 'close' : 'add'}
+              </span>
+              <span>{showNewForm ? 'Close Form' : 'New Bill'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Summary Card */}
         <section className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-3">
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-label-lg text-light-on-surface-variant">
-              Completed Sales ({completedCount} {completedCount === 1 ? 'bill' : 'bills'})
+              {salesScope === 'TODAY' ? "Today's Completed Sales" : 'Total Completed Sales'} ({completedCount}{' '}
+              {completedCount === 1 ? 'bill' : 'bills'})
             </span>
             <span className="material-symbols-outlined text-light-primary text-[22px]" aria-hidden="true">
               payments
@@ -382,24 +447,6 @@ export function SalesPage() {
             </div>
 
             {submitError ? <ErrorBanner message={submitError} /> : null}
-
-            {submitOutcome ? (
-              submitOutcome.status === 'PENDING_APPROVAL' ? (
-                <div className="rounded-lg bg-warning-container text-on-warning-container p-4 flex items-center justify-between gap-3">
-                  <p className="font-label text-label-lg">
-                    Sale {submitOutcome.billNumber} ({formatInr(submitOutcome.totalAmountInr)}) exceeds credit limit —
-                    pending owner approval.
-                  </p>
-                  <Link to="/approvals" className="font-label text-label-lg underline shrink-0">
-                    Open Approvals
-                  </Link>
-                </div>
-              ) : (
-                <SuccessBanner
-                  message={`Recorded sale ${submitOutcome.billNumber} for ${formatInr(submitOutcome.totalAmountInr)} (${submitOutcome.paymentMode}).`}
-                />
-              )
-            ) : null}
 
             <div className="flex flex-col gap-3">
               {lines.map((line, index) => (
@@ -559,6 +606,23 @@ export function SalesPage() {
 
         {loading ? <LoadingCard message="Loading sales history..." /> : null}
         {error ? <ErrorBanner message={error} onRetry={loadSalesData} /> : null}
+        {submitOutcome ? (
+          submitOutcome.status === 'PENDING_APPROVAL' ? (
+            <div className="rounded-lg bg-warning-container text-on-warning-container p-4 flex items-center justify-between gap-3">
+              <p className="font-label text-label-lg">
+                Sale {submitOutcome.billNumber} ({formatInr(submitOutcome.totalAmountInr)}) exceeds credit limit —
+                pending owner approval.
+              </p>
+              <Link to="/approvals" className="font-label text-label-lg underline shrink-0">
+                Open Approvals
+              </Link>
+            </div>
+          ) : (
+            <SuccessBanner
+              message={`Recorded sale ${submitOutcome.billNumber} for ${formatInr(submitOutcome.totalAmountInr)} (${submitOutcome.paymentMode}).`}
+            />
+          )
+        ) : null}
         {cancelError && !cancelTarget ? <ErrorBanner message={cancelError} /> : null}
         {cancelOutcome ? (
           <SuccessBanner
@@ -566,188 +630,208 @@ export function SalesPage() {
           />
         ) : null}
 
-        {cancelTarget ? (
-          <section
-            aria-label="Confirm sale cancellation"
-            className="rounded-lg bg-light-surface-container-lowest border-2 border-light-error p-4 flex flex-col gap-3"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h2 className="font-headline text-headline-md text-light-error">
-                  Cancel &amp; Reverse Sale {cancelTarget.billNumber}
-                </h2>
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  Customer: {cancelTarget.customerLabel} • Mode: {cancelTarget.paymentMode} •{' '}
-                  {formatDateTime(cancelTarget.createdAt)}
-                </p>
-              </div>
-              <span className="font-headline text-headline-md text-light-on-surface tabular-nums">
-                {formatInr(cancelTarget.totalAmountInr)}
-              </span>
-            </div>
-
-            <div className="rounded-md bg-light-surface-container-low p-3 flex flex-col gap-1 text-body-md">
-              {cancelTarget.items.map((item) => (
-                <div key={item.id} className="flex justify-between">
-                  <span>
-                    {item.productName} × {item.quantity}
-                  </span>
-                  <span className="tabular-nums">{formatInr(item.lineTotalInr)}</span>
-                </div>
-              ))}
-              <p className="font-label text-label-sm text-light-on-surface-variant pt-2 border-t border-light-outline-variant">
-                {cancelTarget.paymentMode === 'UDHAAR'
-                  ? 'Stock will be restored and customer Udhaar credit reversed via an auditable compensating ledger entry (payment history preserved).'
-                  : 'Stock will be restored and the sale marked CANCELLED. Handle any customer cash/UPI refund manually offline.'}
-              </p>
-            </div>
-
-            {cancelError ? <ErrorBanner message={cancelError} /> : null}
-
-            <form onSubmit={handleConfirmCancelSale} className="flex flex-col gap-3">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-sm text-light-on-surface">
-                  Cancellation reason (required)
-                </span>
-                <input
-                  type="text"
-                  aria-label="Cancellation reason"
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="e.g., Customer returned items / wrong bill entry"
-                  className="min-h-[48px] px-3 rounded-md border border-light-outline-variant"
-                />
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="submit"
-                  disabled={cancellingSale}
-                  className="flex-1 min-h-[48px] px-5 rounded-full bg-light-error text-white font-label text-label-lg disabled:opacity-60"
-                >
-                  {cancellingSale ? 'Reversing Sale...' : 'Confirm Sale Cancellation'}
-                </button>
-                <button
-                  type="button"
-                  disabled={cancellingSale}
-                  onClick={() => {
-                    setCancelTarget(null);
-                    setCancelError(null);
-                  }}
-                  className="min-h-[48px] px-4 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-lg"
-                >
-                  Keep Sale
-                </button>
-              </div>
-            </form>
-          </section>
-        ) : null}
-
         {!loading && !error && sales.length === 0 ? (
           <EmptyStateCard
             icon="receipt_long"
-            title="No sales recorded yet"
-            description="Create a bill above or confirm one from Product Clarification to record your first sale."
+            title={salesScope === 'TODAY' ? 'No sales recorded today' : 'No sales recorded yet'}
+            description={
+              salesScope === 'TODAY'
+                ? 'Create a bill above for today or switch to Total Sales to view earlier bills.'
+                : 'Create a bill above or confirm one from Product Clarification to record your first sale.'
+            }
           />
         ) : null}
 
         {!loading && !error && sales.length > 0 ? (
           <div className="flex flex-col gap-3">
-            {sales.map((sale) => (
-              <article
-                key={sale.id}
-                className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-2"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="font-title text-title-md text-light-on-surface">
-                      {sale.billNumber} • {sale.customerLabel}
-                    </h2>
-                    <span className="font-label text-label-sm text-light-outline">
-                      {formatDateTime(sale.createdAt)} • {sale.channel}
-                    </span>
-                  </div>
-                  <p className="font-headline text-headline-md text-light-on-surface tabular-nums">
-                    {formatInr(sale.totalAmountInr)}
-                  </p>
-                </div>
+            {sales.map((sale) => {
+              const isSelectedSale = selectedSale?.id === sale.id;
+              const isCancellingThisSale = cancelTarget?.id === sale.id;
+              return (
+                <div key={sale.id} className="flex flex-col gap-2">
+                  <article
+                    className={`rounded-lg bg-light-surface-container-lowest p-4 flex flex-col gap-2 ${
+                      isSelectedSale
+                        ? 'border-2 border-light-primary'
+                        : isCancellingThisSale
+                          ? 'border-2 border-light-error'
+                          : 'border border-light-outline-variant'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="font-title text-title-md text-light-on-surface">
+                          {sale.billNumber} • {sale.customerLabel}
+                        </h2>
+                        <span className="font-label text-label-sm text-light-outline">
+                          {formatDateTime(sale.createdAt)} • {sale.channel}
+                        </span>
+                      </div>
+                      <p className="font-headline text-headline-md text-light-on-surface tabular-nums">
+                        {formatInr(sale.totalAmountInr)}
+                      </p>
+                    </div>
 
-                <p className="font-body text-body-md text-light-on-surface-variant">
-                  {sale.items.map((i) => `${i.productName} (${i.quantity})`).join(', ')}
-                </p>
+                    <p className="font-body text-body-md text-light-on-surface-variant">
+                      {sale.items.map((i) => `${i.productName} (${i.quantity})`).join(', ')}
+                    </p>
 
-                {sale.status === 'CANCELLED' && sale.cancellationReason ? (
-                  <p className="font-label text-label-sm text-light-error">
-                    Cancelled{sale.cancelledBy ? ` by ${sale.cancelledBy}` : ''}: {sale.cancellationReason}
-                  </p>
-                ) : null}
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <div className="flex items-center gap-2">
-                    <StatusBadge
-                      tone={
-                        sale.status === 'COMPLETED'
-                          ? 'success'
-                          : sale.status === 'PENDING_APPROVAL'
-                            ? 'warning'
-                            : 'error'
-                      }
-                    >
-                      {sale.paymentMode} • {sale.status}
-                    </StatusBadge>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {sale.status === 'COMPLETED' ? (
-                      <button
-                        type="button"
-                        onClick={() => openCancelDialog(sale)}
-                        className="font-label text-label-sm text-light-error underline min-h-[36px]"
-                      >
-                        Cancel / Reverse
-                      </button>
+                    {sale.status === 'CANCELLED' && sale.cancellationReason ? (
+                      <p className="font-label text-label-sm text-light-error">
+                        Cancelled{sale.cancelledBy ? ` by ${sale.cancelledBy}` : ''}: {sale.cancellationReason}
+                      </p>
                     ) : null}
-                    <button
-                      type="button"
-                      onClick={() => void handleInspectSale(sale.id)}
-                      className="font-label text-label-sm text-light-primary underline min-h-[36px]"
-                    >
-                      Details
-                    </button>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        ) : null}
 
-        {selectedSale ? (
-          <section className="rounded-lg bg-light-surface-container-lowest border-2 border-light-primary p-4 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-headline text-headline-md">Bill Details: {selectedSale.billNumber}</h3>
-              <button
-                type="button"
-                onClick={() => setSelectedSale(null)}
-                className="w-9 h-9 rounded-full bg-light-surface-container-low flex items-center justify-center"
-              >
-                <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
-                  close
-                </span>
-              </button>
-            </div>
-            <div className="flex flex-col gap-1.5 text-body-md">
-              {selectedSale.items.map((item) => (
-                <div key={item.id} className="flex justify-between">
-                  <span>
-                    {item.productName} × {item.quantity} ({formatInr(item.unitPriceInr)})
-                  </span>
-                  <span className="font-label tabular-nums">{formatInr(item.lineTotalInr)}</span>
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <StatusBadge
+                          tone={
+                            sale.status === 'COMPLETED'
+                              ? 'success'
+                              : sale.status === 'PENDING_APPROVAL'
+                                ? 'warning'
+                                : 'error'
+                          }
+                        >
+                          {sale.paymentMode} • {sale.status}
+                        </StatusBadge>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        {sale.status === 'COMPLETED' ? (
+                          <button
+                            type="button"
+                            onClick={() => openCancelDialog(sale)}
+                            className="font-label text-label-sm text-light-error underline min-h-[36px]"
+                          >
+                            Cancel / Reverse
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => void handleInspectSale(sale.id)}
+                          aria-expanded={isSelectedSale}
+                          className="font-label text-label-sm text-light-primary underline min-h-[36px]"
+                        >
+                          {isSelectedSale ? 'Hide Details' : 'Details'}
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+
+                  {isCancellingThisSale && cancelTarget ? (
+                    <section
+                      aria-label="Confirm sale cancellation"
+                      className="rounded-lg bg-light-surface-container-lowest border-2 border-light-error p-4 flex flex-col gap-3"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <h3 className="font-headline text-headline-md text-light-error">
+                            Cancel &amp; Reverse Sale {cancelTarget.billNumber}
+                          </h3>
+                          <p className="font-body text-body-md text-light-on-surface-variant">
+                            Customer: {cancelTarget.customerLabel} • Mode: {cancelTarget.paymentMode} •{' '}
+                            {formatDateTime(cancelTarget.createdAt)}
+                          </p>
+                        </div>
+                        <span className="font-headline text-headline-md text-light-on-surface tabular-nums">
+                          {formatInr(cancelTarget.totalAmountInr)}
+                        </span>
+                      </div>
+
+                      <div className="rounded-md bg-light-surface-container-low p-3 flex flex-col gap-1 text-body-md">
+                        {cancelTarget.items.map((item) => (
+                          <div key={item.id} className="flex justify-between">
+                            <span>
+                              {item.productName} × {item.quantity}
+                            </span>
+                            <span className="tabular-nums">{formatInr(item.lineTotalInr)}</span>
+                          </div>
+                        ))}
+                        <p className="font-label text-label-sm text-light-on-surface-variant pt-2 border-t border-light-outline-variant">
+                          {cancelTarget.paymentMode === 'UDHAAR'
+                            ? 'Stock will be restored and customer Udhaar credit reversed via an auditable compensating ledger entry (payment history preserved).'
+                            : 'Stock will be restored and the sale marked CANCELLED. Handle any customer cash/UPI refund manually offline.'}
+                        </p>
+                      </div>
+
+                      {cancelError ? <ErrorBanner message={cancelError} /> : null}
+
+                      <form onSubmit={handleConfirmCancelSale} className="flex flex-col gap-3">
+                        <label className="flex flex-col gap-1">
+                          <span className="font-label text-label-sm text-light-on-surface">
+                            Cancellation reason (required)
+                          </span>
+                          <input
+                            type="text"
+                            aria-label="Cancellation reason"
+                            value={cancelReason}
+                            onChange={(e) => setCancelReason(e.target.value)}
+                            placeholder="e.g., Customer returned items / wrong bill entry"
+                            className="min-h-[48px] px-3 rounded-md border border-light-outline-variant"
+                          />
+                        </label>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="submit"
+                            disabled={cancellingSale}
+                            className="flex-1 min-h-[48px] px-5 rounded-full bg-light-error text-white font-label text-label-lg disabled:opacity-60"
+                          >
+                            {cancellingSale ? 'Reversing Sale...' : 'Confirm Sale Cancellation'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cancellingSale}
+                            onClick={() => {
+                              setCancelTarget(null);
+                              setCancelError(null);
+                            }}
+                            className="min-h-[48px] px-4 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-lg"
+                          >
+                            Keep Sale
+                          </button>
+                        </div>
+                      </form>
+                    </section>
+                  ) : null}
+
+                  {isSelectedSale && selectedSale ? (
+                    <section
+                      aria-label={`Bill Details: ${selectedSale.billNumber}`}
+                      className="rounded-lg bg-light-surface-container-lowest border-2 border-light-primary p-4 flex flex-col gap-3"
+                    >
+                      <div className="flex items-center justify-between">
+                        <h3 className="font-headline text-headline-md">Bill Details: {selectedSale.billNumber}</h3>
+                        <button
+                          type="button"
+                          aria-label="Close bill details"
+                          onClick={() => setSelectedSale(null)}
+                          className="w-9 h-9 rounded-full bg-light-surface-container-low flex items-center justify-center"
+                        >
+                          <span className="material-symbols-outlined text-[18px]" aria-hidden="true">
+                            close
+                          </span>
+                        </button>
+                      </div>
+                      <div className="flex flex-col gap-1.5 text-body-md">
+                        {selectedSale.items.map((item) => (
+                          <div key={item.id} className="flex justify-between">
+                            <span>
+                              {item.productName} × {item.quantity} ({formatInr(item.unitPriceInr)})
+                            </span>
+                            <span className="font-label tabular-nums">{formatInr(item.lineTotalInr)}</span>
+                          </div>
+                        ))}
+                        <div className="flex justify-between pt-2 border-t border-light-outline-variant font-title">
+                          <span>Total ({selectedSale.paymentMode})</span>
+                          <span className="tabular-nums">{formatInr(selectedSale.totalAmountInr)}</span>
+                        </div>
+                      </div>
+                    </section>
+                  ) : null}
                 </div>
-              ))}
-              <div className="flex justify-between pt-2 border-t border-light-outline-variant font-title">
-                <span>Total ({selectedSale.paymentMode})</span>
-                <span className="tabular-nums">{formatInr(selectedSale.totalAmountInr)}</span>
-              </div>
-            </div>
-          </section>
+              );
+            })}
+          </div>
         ) : null}
       </div>
     </AppShell>

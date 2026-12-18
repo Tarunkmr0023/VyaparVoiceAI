@@ -22,6 +22,8 @@ import com.vyaparvoice.udhaar.CustomerRepository;
 import com.vyaparvoice.udhaar.UdhaarService;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -441,19 +443,65 @@ public class SaleService {
 
     @Transactional(readOnly = true)
     public SaleDtos.SaleSummaryResponse getSummary(StoreContext ctx) {
-        long completedCount = saleRepository.countByStoreIdAndStatus(ctx.storeId(), "COMPLETED");
-        BigDecimal upiCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentMode(ctx.storeId(), "COMPLETED", "UPI"));
-        BigDecimal cashCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentMode(ctx.storeId(), "COMPLETED", "CASH"));
-        BigDecimal udhaarCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentMode(ctx.storeId(), "COMPLETED", "UDHAAR"));
+        return getSummary(ctx, "TOTAL", null, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public SaleDtos.SaleSummaryResponse getSummary(
+        StoreContext ctx,
+        String scope,
+        Instant fromTime,
+        Instant toTime,
+        String timeZoneId
+    ) {
+        String normalizedScope = StringUtils.hasText(scope) ? scope.trim().toUpperCase() : "TOTAL";
+        if (!"TODAY".equals(normalizedScope) && !"TOTAL".equals(normalizedScope)) {
+            throw new BusinessValidationException("INVALID_SALES_SCOPE", "Sales scope must be TODAY or TOTAL");
+        }
+
+        Instant effectiveFrom = fromTime;
+        Instant effectiveTo = toTime;
+        if ("TODAY".equals(normalizedScope) && effectiveFrom == null && effectiveTo == null) {
+            ZoneId zone = resolveZone(timeZoneId);
+            LocalDate today = LocalDate.now(zone);
+            effectiveFrom = today.atStartOfDay(zone).toInstant();
+            effectiveTo = today.plusDays(1).atStartOfDay(zone).toInstant().minusNanos(1);
+        } else if ("TOTAL".equals(normalizedScope)) {
+            effectiveFrom = null;
+            effectiveTo = null;
+        }
+
+        long completedCount = saleRepository.countByStoreAndStatusInRange(
+            ctx.storeId(), "COMPLETED", effectiveFrom, effectiveTo
+        );
+        BigDecimal upiCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentModeInRange(
+            ctx.storeId(), "COMPLETED", "UPI", effectiveFrom, effectiveTo
+        ));
+        BigDecimal cashCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentModeInRange(
+            ctx.storeId(), "COMPLETED", "CASH", effectiveFrom, effectiveTo
+        ));
+        BigDecimal udhaarCompleted = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentModeInRange(
+            ctx.storeId(), "COMPLETED", "UDHAAR", effectiveFrom, effectiveTo
+        ));
         BigDecimal completedTotal = upiCompleted.add(cashCompleted).add(udhaarCompleted);
 
-        long pendingCount = saleRepository.countByStoreIdAndStatus(ctx.storeId(), "PENDING_APPROVAL");
-        BigDecimal pendingCreditTotal = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentMode(ctx.storeId(), "PENDING_APPROVAL", "UDHAAR"));
-        BigDecimal udhaarCollected = nonNullAmount(udhaarService.getTotalCollectedPayments(ctx));
+        long pendingCount = saleRepository.countByStoreAndStatusInRange(
+            ctx.storeId(), "PENDING_APPROVAL", effectiveFrom, effectiveTo
+        );
+        BigDecimal pendingCreditTotal = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentModeInRange(
+            ctx.storeId(), "PENDING_APPROVAL", "UDHAAR", effectiveFrom, effectiveTo
+        ));
+        BigDecimal udhaarCollected = nonNullAmount(
+            udhaarService.getTotalCollectedPayments(ctx, effectiveFrom, effectiveTo)
+        );
         BigDecimal outstandingUdhaar = nonNullAmount(udhaarService.getTotalOutstandingBalance(ctx));
         BigDecimal moneyCollectedTotal = cashCompleted.add(upiCompleted).add(udhaarCollected);
-        long cancelledCount = saleRepository.countByStoreIdAndStatus(ctx.storeId(), "CANCELLED");
-        BigDecimal cancelledTotal = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentMode(ctx.storeId(), "CANCELLED", null));
+        long cancelledCount = saleRepository.countByStoreAndStatusInRange(
+            ctx.storeId(), "CANCELLED", effectiveFrom, effectiveTo
+        );
+        BigDecimal cancelledTotal = nonNullAmount(saleRepository.sumTotalByStoreAndStatusAndPaymentModeInRange(
+            ctx.storeId(), "CANCELLED", null, effectiveFrom, effectiveTo
+        ));
 
         return new SaleDtos.SaleSummaryResponse(
             completedCount,
@@ -469,6 +517,17 @@ public class SaleService {
             cancelledCount,
             cancelledTotal
         );
+    }
+
+    private ZoneId resolveZone(String timeZoneId) {
+        if (StringUtils.hasText(timeZoneId)) {
+            try {
+                return ZoneId.of(timeZoneId.trim());
+            } catch (Exception ignored) {
+                // Fall back to default Indian Standard Time when caller passes invalid zone
+            }
+        }
+        return ZoneId.of("Asia/Kolkata");
     }
 
     private BigDecimal nonNullAmount(BigDecimal value) {

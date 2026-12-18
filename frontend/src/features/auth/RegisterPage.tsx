@@ -1,20 +1,18 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { resolveSafeAuthRedirect, useAuth } from '../../app/AuthContext';
+import { PasswordInput } from '../../components/PasswordInput';
 import { ErrorBanner } from '../../components/StateBanner';
+import { ThemeModeToggle } from '../../components/ThemeColorPicker';
+import { useSupportedLanguages } from '../../hooks/useSupportedLanguages';
 import { getErrorMessage } from '../../services/apiClient';
-
-const LANGUAGES = [
-  { value: 'hi', label: 'हिंदी' },
-  { value: 'hinglish', label: 'Hinglish' },
-  { value: 'en', label: 'English' },
-] as const;
 
 export function RegisterPage() {
   const { isAuthenticated, register } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const fromPath = resolveSafeAuthRedirect(location.state);
+  const { languages, normalizeSupportedCode } = useSupportedLanguages();
 
   const [storeName, setStoreName] = useState('');
   const [ownerName, setOwnerName] = useState('');
@@ -49,6 +47,7 @@ export function RegisterPage() {
       return;
     }
 
+    const selectedLanguage = normalizeSupportedCode(preferredLanguage);
     setSubmitting(true);
     try {
       await register({
@@ -56,7 +55,7 @@ export function RegisterPage() {
         ownerName: trimmedOwner,
         email: trimmedEmail,
         password,
-        preferredLanguage,
+        preferredLanguage: selectedLanguage,
       });
       navigate(fromPath, { replace: true });
     } catch (err) {
@@ -67,20 +66,23 @@ export function RegisterPage() {
   }
 
   return (
-    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col justify-center px-4 py-8">
-      <div className="w-full max-w-md mx-auto flex flex-col gap-5">
-        <header className="flex flex-col items-center text-center gap-3">
-          <div className="w-16 h-16 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
-            <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
-              graphic_eq
-            </span>
+    <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col px-4 py-3">
+      <div className="w-full max-w-md mx-auto my-auto flex flex-col gap-3">
+        <header className="relative flex flex-col items-center text-center gap-1">
+          <div className="absolute right-0 top-0">
+            <ThemeModeToggle variant="icon" />
           </div>
-          <div className="flex flex-col gap-1">
-            <h1 className="font-headline text-headline-lg-mobile text-light-on-surface">Create Store Account</h1>
-            <p className="font-body text-body-md text-light-on-surface-variant">
-              Launch your isolated digital ledger, billing, and multilingual voice assistant.
-            </p>
+          <div className="flex items-center justify-center gap-2.5">
+            <div className="w-10 h-10 shrink-0 rounded-lg bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+              <span className="material-symbols-outlined text-[22px]" aria-hidden="true">
+                graphic_eq
+              </span>
+            </div>
+            <h1 className="font-headline text-headline-md text-light-on-surface">Create Store Account</h1>
           </div>
+          <p className="font-body text-body-sm text-light-on-surface-variant">
+            Launch your isolated digital ledger, billing, and multilingual voice assistant.
+          </p>
         </header>
 
         {error ? <ErrorBanner message={error} /> : null}
@@ -88,34 +90,34 @@ export function RegisterPage() {
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-5 flex flex-col gap-4"
+          className="rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col gap-2.5"
         >
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-lg text-light-on-surface">Store name</span>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface">Store name</span>
             <input
               type="text"
               name="storeName"
               value={storeName}
               onChange={(e) => setStoreName(e.target.value)}
               placeholder="e.g. Sharma Kirana & General Store"
-              className="w-full min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-lg text-light-on-surface"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface"
             />
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-lg text-light-on-surface">Owner name</span>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface">Owner name</span>
             <input
               type="text"
               name="ownerName"
               value={ownerName}
               onChange={(e) => setOwnerName(e.target.value)}
               placeholder="e.g. Rajesh Sharma"
-              className="w-full min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-lg text-light-on-surface"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface"
             />
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-lg text-light-on-surface">Store login email</span>
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface">Store login email</span>
             <input
               type="email"
               name="email"
@@ -123,56 +125,40 @@ export function RegisterPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="owner@yourstore.in"
-              className="w-full min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-lg text-light-on-surface"
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface"
             />
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-lg text-light-on-surface">Password (min 8 characters)</span>
-            <input
-              type="password"
-              name="password"
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Create a strong password"
-              className="w-full min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-lg text-light-on-surface"
-            />
-          </label>
+          <PasswordInput
+            label="Password (min 8 characters)"
+            name="password"
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Create a strong password"
+          />
 
-          <div className="flex flex-col gap-2">
-            <span className="font-label text-label-lg text-light-on-surface">Preferred voice language</span>
-            <div
-              role="tablist"
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-light-on-surface">Preferred voice language</span>
+            <select
+              name="preferredLanguage"
               aria-label="Preferred language"
-              className="grid grid-cols-3 p-1 rounded-full bg-light-surface-container border border-light-outline-variant gap-1"
+              value={normalizeSupportedCode(preferredLanguage)}
+              onChange={(e) => setPreferredLanguage(e.target.value)}
+              className="w-full min-h-[42px] px-3.5 py-2 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-md text-light-on-surface"
             >
-              {LANGUAGES.map((lang) => {
-                const selected = preferredLanguage === lang.value;
-                return (
-                  <button
-                    key={lang.value}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setPreferredLanguage(lang.value)}
-                    className={`min-h-[44px] px-3 py-2 rounded-full font-label text-label-lg transition-colors duration-state-change ${
-                      selected
-                        ? 'bg-light-primary text-light-on-primary'
-                        : 'text-light-on-surface-variant hover:bg-light-surface-container-high'
-                    }`}
-                  >
-                    {lang.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              {languages.map((lang) => (
+                <option key={lang.code} value={lang.code}>
+                  {lang.label}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full min-h-[48px] px-6 py-3 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-lg transition-colors duration-state-change"
+            className="w-full min-h-[44px] px-6 py-2.5 mt-1 rounded-full bg-light-primary text-light-on-primary hover:bg-light-primary-container disabled:opacity-60 font-label text-label-lg transition-colors duration-state-change"
           >
             {submitting ? 'Creating Store Account...' : 'Create Store Account'}
           </button>
@@ -182,7 +168,7 @@ export function RegisterPage() {
           <Link
             to="/login"
             state={location.state}
-            className="font-label text-label-lg text-light-primary hover:underline inline-flex items-center gap-1 min-h-[44px] px-3"
+            className="font-label text-label-lg text-light-primary hover:underline inline-flex items-center gap-1 min-h-[36px] px-3"
           >
             Already registered? Sign in to your store
           </Link>

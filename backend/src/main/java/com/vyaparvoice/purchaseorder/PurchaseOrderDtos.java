@@ -1,11 +1,13 @@
 package com.vyaparvoice.purchaseorder;
 
+import com.vyaparvoice.common.PhoneValidation;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -47,7 +49,32 @@ public final class PurchaseOrderDtos {
         @Size(max = 120, message = "Contact name cannot exceed 120 characters")
         String contactName,
 
-        @Size(max = 20, message = "Phone cannot exceed 20 characters")
+        @Pattern(
+            regexp = PhoneValidation.OPTIONAL_TEN_DIGIT_REGEX,
+            message = PhoneValidation.INVALID_PHONE_MESSAGE
+        )
+        String phone,
+
+        @Size(max = 20, message = "GSTIN cannot exceed 20 characters")
+        String gstin,
+
+        @Size(max = 255, message = "Address cannot exceed 255 characters")
+        String address
+    ) {
+    }
+
+    public record UpdateSupplierRequest(
+        @NotBlank(message = "Supplier name is required")
+        @Size(max = 160, message = "Supplier name cannot exceed 160 characters")
+        String name,
+
+        @Size(max = 120, message = "Contact name cannot exceed 120 characters")
+        String contactName,
+
+        @Pattern(
+            regexp = PhoneValidation.OPTIONAL_TEN_DIGIT_REGEX,
+            message = PhoneValidation.INVALID_PHONE_MESSAGE
+        )
         String phone,
 
         @Size(max = 20, message = "GSTIN cannot exceed 20 characters")

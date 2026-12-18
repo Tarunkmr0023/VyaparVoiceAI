@@ -7,12 +7,15 @@ import com.vyaparvoice.auth.AuthDtos.RegisterStoreRequest;
 import com.vyaparvoice.auth.AuthDtos.WsTicketResponse;
 import com.vyaparvoice.common.StoreContext;
 import com.vyaparvoice.common.StoreContextResolver;
+import com.vyaparvoice.common.SupportedLanguages;
+import com.vyaparvoice.common.SupportedLanguages.LanguageOption;
 import com.vyaparvoice.store.StoreDtos.StoreResponse;
 import com.vyaparvoice.voice.VoiceWsTicketService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -38,6 +41,12 @@ public class AuthController {
         this.authService = authService;
         this.voiceWsTicketService = voiceWsTicketService;
         this.storeContextResolver = storeContextResolver;
+    }
+
+    @GetMapping("/languages")
+    @Operation(summary = "List all supported store and Gemini Live voice languages")
+    public List<LanguageOption> supportedLanguages() {
+        return SupportedLanguages.options();
     }
 
     @PostMapping("/register")

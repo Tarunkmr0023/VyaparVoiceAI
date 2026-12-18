@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../app/AuthContext';
 import { useStore } from '../../app/StoreContext';
+import { ThemeColorPicker, ThemeModeToggle } from '../ThemeColorPicker';
 import { languageDisplayLabel } from '../../utils/format';
 
 interface NavItem {
@@ -105,6 +106,8 @@ export function AppShell({
             ))}
           </nav>
 
+          <ThemeModeToggle variant="sidebar" />
+          <ThemeColorPicker variant="sidebar" />
           <Link
             to="/setup"
             className="min-h-[48px] px-4 py-2.5 rounded-lg bg-light-surface-container-lowest border border-light-outline-variant flex items-center justify-between gap-2 font-label text-label-lg text-light-on-surface-variant hover:bg-light-surface-container-low transition-colors duration-state-change"
@@ -151,6 +154,8 @@ export function AppShell({
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <ThemeModeToggle variant="icon" />
+                <ThemeColorPicker variant="popover" />
                 <Link
                   to="/setup"
                   className="inline-flex items-center gap-1.5 min-h-[36px] px-2.5 py-1 rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant hover:bg-light-surface-container transition-colors duration-state-change"

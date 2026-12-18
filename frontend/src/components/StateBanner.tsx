@@ -1,4 +1,23 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+
+export const BANNER_AUTO_HIDE_MS = 5000;
+
+function useAutoDismiss(message: string, autoHideMs: number = BANNER_AUTO_HIDE_MS): boolean {
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    setVisible(true);
+    if (autoHideMs <= 0) {
+      return undefined;
+    }
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+    }, autoHideMs);
+    return () => window.clearTimeout(timer);
+  }, [message, autoHideMs]);
+
+  return visible;
+}
 
 export function LoadingCard({ message = 'Loading live data from backend...' }: { message?: string }) {
   return (
@@ -18,10 +37,17 @@ export function LoadingCard({ message = 'Loading live data from backend...' }: {
 export function ErrorBanner({
   message,
   onRetry,
+  autoHideMs = BANNER_AUTO_HIDE_MS,
 }: {
   message: string;
   onRetry?: () => void;
+  autoHideMs?: number;
 }) {
+  const visible = useAutoDismiss(message, autoHideMs);
+  if (!visible) {
+    return null;
+  }
+
   return (
     <div
       role="alert"
@@ -48,7 +74,20 @@ export function ErrorBanner({
   );
 }
 
-export function SuccessBanner({ message, action }: { message: string; action?: ReactNode }) {
+export function SuccessBanner({
+  message,
+  action,
+  autoHideMs = BANNER_AUTO_HIDE_MS,
+}: {
+  message: string;
+  action?: ReactNode;
+  autoHideMs?: number;
+}) {
+  const visible = useAutoDismiss(message, autoHideMs);
+  if (!visible) {
+    return null;
+  }
+
   return (
     <div
       role="status"

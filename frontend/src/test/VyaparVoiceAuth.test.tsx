@@ -219,6 +219,9 @@ describe('Store Registration, Login & Protected Route Authentication', () => {
     const user = userEvent.setup();
     renderUnauthed('/register');
 
+    const signInLink = screen.getByRole('link', { name: /Already registered\? Sign in to your store/i });
+    expect(signInLink).toHaveAttribute('href', '/login');
+
     await user.type(screen.getByLabelText(/Store name/i), 'Lakshmi Kirana Store');
     await user.type(screen.getByLabelText(/Owner name/i), 'Anita Sharma');
     await user.type(screen.getByLabelText(/Store login email/i), 'anita@lakshmi.in');
@@ -734,5 +737,91 @@ describe('Store Registration, Login & Protected Route Authentication', () => {
     await user.click(screen.getByRole('button', { name: /Sign In to Store/i }));
 
     await waitFor(() => expect(screen.getByTestId('login-dest')).toHaveTextContent('/'));
+  });
+
+  it('populates RegisterPage preferred language dropdown strictly from backend /api/v1/auth/languages and submits selected code', async () => {
+    const backendLanguages = [
+      { code: 'hinglish', label: 'Hinglish' },
+      { code: 'pa', label: 'ਪੰਜਾਬੀ (Punjabi)' },
+      { code: 'gu', label: 'ગુજરાતી (Gujarati)' },
+    ];
+    let submittedPayload: Record<string, unknown> | null = null;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        if (url.includes('/api/v1/auth/languages')) {
+          return jsonResponse(backendLanguages);
+        }
+        if (url.includes('/api/v1/auth/register') && init?.method === 'POST') {
+          submittedPayload = JSON.parse(String(init.body || '{}')) as Record<string, unknown>;
+          return jsonResponse(
+            {
+              accessToken: 'jwt-new-pa',
+              tokenType: 'Bearer',
+              expiresInSeconds: 28800,
+              store: { ...TEST_STORE, preferredLanguage: String(submittedPayload.preferredLanguage) },
+            },
+            201
+          );
+        }
+        if (url.includes('/api/v1/stores/current')) {
+          return jsonResponse({ ...TEST_STORE, preferredLanguage: 'pa' });
+        }
+        if (url.includes('/api/v1/approvals')) return jsonResponse([]);
+        if (url.includes('/api/v1/sales/summary')) return jsonResponse({});
+        if (url.includes('/api/v1/sales/recent')) return jsonResponse([]);
+        if (url.includes('/api/v1/products/low-stock')) return jsonResponse([]);
+        if (url.includes('/api/v1/customers/payments/recent')) return jsonResponse([]);
+        return jsonResponse({});
+      })
+    );
+
+    const user = userEvent.setup();
+    renderUnauthed('/register');
+
+    const langSelect = (await screen.findByLabelText('Preferred language')) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(Array.from(langSelect.options).map((o) => o.value)).toEqual(['hinglish', 'pa', 'gu']);
+    });
+
+    await user.type(screen.getByPlaceholderText(/Sharma Kirana/i), 'Khalsa Kirana');
+    await user.type(screen.getByPlaceholderText(/Rajesh Sharma/i), 'Gurpreet Singh');
+    await user.type(screen.getByPlaceholderText(/owner@yourstore\.in/i), 'gurpreet@khalsa.in');
+    await user.type(screen.getByPlaceholderText(/Create a strong password/i), 'StrongPass#1');
+    await user.selectOptions(langSelect, 'pa');
+    await user.click(screen.getByRole('button', { name: /Create Store Account/i }));
+
+    await waitFor(() => expect(submittedPayload?.preferredLanguage).toBe('pa'));
+  });
+
+  it('toggles password visibility on both LoginPage and RegisterPage so users can verify typed passwords', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse([])));
+    const user = userEvent.setup();
+
+    const { unmount } = renderUnauthed('/login');
+    const loginPassword = (await screen.findByLabelText(/^Password$/i)) as HTMLInputElement;
+    expect(loginPassword.type).toBe('password');
+
+    const loginToggle = screen.getByRole('button', { name: /Reveal typed input/i });
+    await user.click(loginToggle);
+    expect(loginPassword.type).toBe('text');
+    expect(screen.getByRole('button', { name: /Mask typed input/i })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: /Mask typed input/i }));
+    expect(loginPassword.type).toBe('password');
+    unmount();
+
+    renderUnauthed('/register');
+    const regPassword = (await screen.findByLabelText(/Password \(min 8 characters\)/i)) as HTMLInputElement;
+    expect(regPassword.type).toBe('password');
+
+    await user.type(regPassword, 'MySecret#99');
+    await user.click(screen.getByRole('button', { name: /Reveal typed input/i }));
+    expect(regPassword.type).toBe('text');
+    expect(regPassword.value).toBe('MySecret#99');
+
+    await user.click(screen.getByRole('button', { name: /Mask typed input/i }));
+    expect(regPassword.type).toBe('password');
   });
 });

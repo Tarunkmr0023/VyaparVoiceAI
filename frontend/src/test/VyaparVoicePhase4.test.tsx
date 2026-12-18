@@ -144,7 +144,7 @@ function installFakeAudioMocks() {
   vi.stubGlobal('AudioContext', FakeAudioContext);
 }
 
-function renderAt(path: string) {
+function renderAt(path: string | { pathname: string; state?: unknown }) {
   return render(
     <AuthProvider initialAuth={{ accessToken: 'test-jwt-token', store: DEMO_STORE }}>
       <MemoryRouter initialEntries={[path]}>
@@ -1360,5 +1360,178 @@ describe('Phase 4 Gemini Live Voice Pipeline & Confirmation Flows', () => {
     expect(controlsRegion.querySelector('button')).toHaveTextContent(/Stop Listening/i);
     expect(screen.getByLabelText(/Send Hinglish or Hindi text turn/i)).toBeEnabled();
     expect(scrollIntoViewMock).toHaveBeenCalled();
+  });
+
+  it('supports Punjabi and Gujarati voice language options and confirms CREATE_PRODUCT and CREATE_CUSTOMER voice drafts via backend APIs', async () => {
+    installFakeAudioMocks();
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      if (url.includes('/api/v1/stores/current')) {
+        return jsonResponse(DEMO_STORE);
+      }
+      if (url.includes('/api/v1/approvals?status=PENDING')) {
+        return jsonResponse([]);
+      }
+      if (url.includes('/api/v1/voice/status')) {
+        return jsonResponse({
+          configured: true,
+          modelId: 'gemini-3.1-flash-live-preview',
+          inputSampleRateHz: 16000,
+          outputSampleRateHz: 24000,
+          wsPath: '/api/v1/voice/live',
+        });
+      }
+      if (url.endsWith('/api/v1/products') && init?.method === 'POST') {
+        return jsonResponse({
+          id: 'new-prod-1',
+          storeId: DEMO_STORE.id,
+          sku: 'SKU-PG10',
+          name: 'Parle G Gold',
+          category: 'General',
+          unitLabel: 'pkt',
+          unitPriceInr: 10,
+          stockQty: 25,
+          reorderLevel: 5,
+          lowStock: false,
+          aliases: [],
+          updatedAt: '2026-12-09T10:00:00Z',
+        });
+      }
+      if (url.endsWith('/api/v1/customers') && init?.method === 'POST') {
+        return jsonResponse({
+          id: 'new-cust-1',
+          storeId: DEMO_STORE.id,
+          name: 'Harpreet Singh',
+          shopName: 'Singh Dairy',
+          phone: '9876501234',
+          creditLimitInr: 2000,
+          currentBalanceInr: 0,
+          nearLimit: false,
+          lastPaidAt: null,
+          updatedAt: '2026-12-09T10:00:00Z',
+        });
+      }
+      if (url.includes('/confirm-result')) {
+        return jsonResponse({ status: 'COMPLETED' });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const user = userEvent.setup();
+    const { unmount } = renderAt('/voice');
+    await screen.findByRole('button', { name: /Start Live Voice/i });
+
+    const langSelect = screen.getByLabelText('Voice language') as HTMLSelectElement;
+    expect(Array.from(langSelect.options).map((o) => o.value)).toEqual(
+      expect.arrayContaining(['hinglish', 'hi', 'en', 'pa', 'gu', 'mr', 'bn', 'ta', 'te', 'kn', 'ml'])
+    );
+    await user.selectOptions(langSelect, 'pa');
+    expect(langSelect.value).toBe('pa');
+
+    unmount();
+
+    const { unmount: unmountConfirmProduct } = renderAt({
+      pathname: '/voice/confirm',
+      state: {
+        proposal: {
+          kind: 'CREATE_PRODUCT',
+          draftId: 'draft-create-prod-1',
+          sourceLabel: 'Voice Assistant ("Parle G Gold 10 rupaye")',
+          sku: 'SKU-PG10',
+          name: 'Parle G Gold',
+          category: 'General',
+          unitLabel: 'pkt',
+          unitPriceInr: 10,
+          stockQty: 25,
+          reorderLevel: 5,
+          returnTo: '/voice',
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: /Confirm Add Parle G Gold/i }));
+    await screen.findByText(/Saved product Parle G Gold/i);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/products$/),
+      expect.objectContaining({ method: 'POST' })
+    );
+    unmountConfirmProduct();
+
+    renderAt({
+      pathname: '/voice/confirm',
+      state: {
+        proposal: {
+          kind: 'CREATE_CUSTOMER',
+          draftId: 'draft-create-cust-1',
+          sourceLabel: 'Voice Assistant ("Harpreet Singh")',
+          name: 'Harpreet Singh',
+          shopName: 'Singh Dairy',
+          phone: '9876501234',
+          creditLimitInr: 2000,
+          returnTo: '/voice',
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: /Confirm Add Harpreet Singh/i }));
+    await screen.findByText(/Saved customer Harpreet Singh/i);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/customers$/),
+      expect.objectContaining({ method: 'POST' })
+    );
+  });
+
+  it('loads supported languages from /api/v1/auth/languages into StoreSetupPage dropdown and saves Gujarati', async () => {
+    const backendLanguages = [
+      { code: 'hinglish', label: 'Hinglish' },
+      { code: 'hi', label: 'हिंदी (Hindi)' },
+      { code: 'en', label: 'English' },
+      { code: 'pa', label: 'ਪੰਜਾਬੀ (Punjabi)' },
+      { code: 'gu', label: 'ગુજરાતી (Gujarati)' },
+    ];
+    const savedBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string, init?: RequestInit) => {
+        if (url.includes('/api/v1/auth/languages')) {
+          return jsonResponse(backendLanguages);
+        }
+        if (url.includes('/api/v1/stores/current') && (!init?.method || init.method === 'GET')) {
+          return jsonResponse(DEMO_STORE);
+        }
+        if (url.includes('/api/v1/stores/current') && init?.method === 'PUT') {
+          const parsed = JSON.parse(String(init.body || '{}')) as Record<string, unknown>;
+          savedBodies.push(parsed);
+          return jsonResponse({ ...DEMO_STORE, preferredLanguage: String(parsed.preferredLanguage || 'gu') });
+        }
+        if (url.includes('/api/v1/approvals?status=PENDING')) {
+          return jsonResponse([]);
+        }
+        if (url.includes('/api/v1/sales/summary')) {
+          return jsonResponse({ completedSalesCount: 0, completedSalesTotalInr: 0 });
+        }
+        if (url.includes('/api/v1/products/low-stock')) {
+          return jsonResponse([]);
+        }
+        if (url.includes('/api/v1/sales') || url.includes('/api/v1/customers') || url.includes('/api/v1/purchase-orders') || url.includes('/api/v1/activity')) {
+          return jsonResponse({ content: [] });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    const user = userEvent.setup();
+    renderAt('/setup');
+
+    const select = (await screen.findByLabelText('Preferred language')) as HTMLSelectElement;
+    await waitFor(() => {
+      expect(Array.from(select.options).map((o) => o.value)).toEqual(['hinglish', 'hi', 'en', 'pa', 'gu']);
+    });
+
+    await user.selectOptions(select, 'gu');
+    await user.click(screen.getByRole('button', { name: /Save Store Configuration/i }));
+
+    expect(await screen.findByText(/Saved store configuration/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Bolke bill, udhaar ya stock update karein/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Save Store Configuration/i })).not.toBeInTheDocument();
+    expect(savedBodies.at(-1)?.preferredLanguage).toBe('gu');
   });
 });

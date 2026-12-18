@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vyaparvoice.activity.ActivityService;
 import com.vyaparvoice.activity.AiTelemetryService;
 import com.vyaparvoice.common.StoreContext;
+import com.vyaparvoice.common.SupportedLanguages;
 import com.vyaparvoice.store.StoreDtos.StoreResponse;
 import com.vyaparvoice.store.StoreService;
 import com.vyaparvoice.voice.GeminiLiveClient.GeminiFunctionResponse;
@@ -49,25 +50,35 @@ public class VoiceSessionManager {
 
     private static final Logger log = LoggerFactory.getLogger(VoiceSessionManager.class);
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
-    private static final Map<String, String> FRIENDLY_TOOL_RUNNING_MESSAGES = Map.of(
-        "search_products", "Matching products dhoond raha hoon...",
-        "get_product_stock", "Product ka stock check kar raha hoon...",
-        "search_customers", "Customer details dhoond raha hoon...",
-        "get_customer_balance", "Customer ka udhaar balance check kar raha hoon...",
-        "get_customer_ledger", "Customer ki payment history check kar raha hoon...",
-        "search_suppliers", "Supplier details check kar raha hoon...",
-        "prepare_transaction_draft", "Transaction details taiyar kar raha hoon...",
-        "cancel_transaction_draft", "Draft cancel kar raha hoon..."
+    private static final Map<String, String> FRIENDLY_TOOL_RUNNING_MESSAGES = Map.ofEntries(
+        Map.entry("search_products", "Matching products dhoond raha hoon..."),
+        Map.entry("get_product_stock", "Product ka stock check kar raha hoon..."),
+        Map.entry("get_low_stock_products", "Low-stock items check kar raha hoon..."),
+        Map.entry("get_out_of_stock_products", "Out-of-stock items check kar raha hoon..."),
+        Map.entry("search_customers", "Customer details dhoond raha hoon..."),
+        Map.entry("get_customer_balance", "Customer ka udhaar balance check kar raha hoon..."),
+        Map.entry("get_customer_ledger", "Customer ki payment history check kar raha hoon..."),
+        Map.entry("search_suppliers", "Supplier details check kar raha hoon..."),
+        Map.entry("list_recent_sales", "Recent bills check kar raha hoon..."),
+        Map.entry("get_sales_summary", "Sales summary nikal raha hoon..."),
+        Map.entry("list_pending_approvals", "Pending approvals check kar raha hoon..."),
+        Map.entry("prepare_transaction_draft", "Transaction details taiyar kar raha hoon..."),
+        Map.entry("cancel_transaction_draft", "Draft cancel kar raha hoon...")
     );
-    private static final Map<String, String> FRIENDLY_TOOL_DONE_MESSAGES = Map.of(
-        "search_products", "Product lookup poora hua.",
-        "get_product_stock", "Stock check poora hua.",
-        "search_customers", "Customer details mil gayi.",
-        "get_customer_balance", "Udhaar balance check poora hua.",
-        "get_customer_ledger", "Payment history check poori hui.",
-        "search_suppliers", "Supplier details check poori hui.",
-        "prepare_transaction_draft", "Transaction draft taiyar hai.",
-        "cancel_transaction_draft", "Draft cancel ho gaya."
+    private static final Map<String, String> FRIENDLY_TOOL_DONE_MESSAGES = Map.ofEntries(
+        Map.entry("search_products", "Product lookup poora hua."),
+        Map.entry("get_product_stock", "Stock check poora hua."),
+        Map.entry("get_low_stock_products", "Low-stock list mil gayi."),
+        Map.entry("get_out_of_stock_products", "Out-of-stock list mil gayi."),
+        Map.entry("search_customers", "Customer details mil gayi."),
+        Map.entry("get_customer_balance", "Udhaar balance check poora hua."),
+        Map.entry("get_customer_ledger", "Payment history check poori hui."),
+        Map.entry("search_suppliers", "Supplier details check poori hui."),
+        Map.entry("list_recent_sales", "Recent bills mil gaye."),
+        Map.entry("get_sales_summary", "Sales summary taiyar hai."),
+        Map.entry("list_pending_approvals", "Approvals list mil gayi."),
+        Map.entry("prepare_transaction_draft", "Transaction draft taiyar hai."),
+        Map.entry("cancel_transaction_draft", "Draft cancel ho gaya.")
     );
 
     private final GeminiLiveClient geminiLiveClient;
@@ -944,9 +955,14 @@ public class VoiceSessionManager {
     private boolean isCacheableReadTool(String name) {
         return "search_products".equals(name)
             || "get_product_stock".equals(name)
+            || "get_low_stock_products".equals(name)
+            || "get_out_of_stock_products".equals(name)
             || "search_customers".equals(name)
             || "get_customer_balance".equals(name)
-            || "search_suppliers".equals(name);
+            || "search_suppliers".equals(name)
+            || "list_recent_sales".equals(name)
+            || "get_sales_summary".equals(name)
+            || "list_pending_approvals".equals(name);
     }
 
     private boolean isDraftMutationTool(String name) {
@@ -978,19 +994,21 @@ public class VoiceSessionManager {
     private String buildSystemInstruction(StoreResponse store, StoreContext ctx, String language) {
         String actorName = StringUtils.hasText(ctx.actorName()) ? ctx.actorName() : store.ownerName();
         String actorRole = StringUtils.hasText(ctx.actorRole()) ? ctx.actorRole() : StoreContext.ROLE_OWNER;
+        String languageLabel = SupportedLanguages.displayName(language);
         return """
-            You are VyaparVoice, concise AI munim for "%s" (Owner: %s). Current user: %s (%s). Default lang: %s (auto-switch Hindi/Hinglish/English).
+            You are VyaparVoice, concise AI munim for "%s" (Owner: %s). Current user: %s (%s). Default lang: %s (%s).
+            Multilingual capability: You natively understand, speak, and write Hindi, Hinglish, English, Punjabi, Gujarati, Marathi, Bengali, Tamil, Telugu, Kannada, Malayalam, and any other Indian language. ALWAYS respond naturally in the default language or auto-switch seamlessly to whichever language or script the user speaks or requests; NEVER claim you cannot speak or write Punjabi, Gujarati, or any other regional language.
             Rules:
-            1. Store ops only (sales, stock, udhaar/jama, POs); politely decline unrelated requests.
-            2. Call read-only tools directly; never invent prices, SKUs, stock, balances, customers, or suppliers.
+            1. Store ops only (sales, billing, sale summary/reversals, products/inventory/low-stock/out-of-stock, udhaar/jama/customers, suppliers, POs, approvals); politely decline unrelated non-store requests.
+            2. Call read-only tools directly (search_products, get_low_stock_products, get_out_of_stock_products, get_product_stock, search_customers, get_customer_balance, get_customer_ledger, search_suppliers, list_recent_sales, get_sales_summary, list_pending_approvals); never invent prices, SKUs, stock, balances, customers, bills, or suppliers.
             3. Search supports partial/reordered words, phone digits & Hinglish spelling (e.g. "Maggi aata noodles", "Sharma ji"). Call each search cleanly; do not call search_suppliers for products or search unrelated entities. For multi-entity requests, call read tools in parallel in one turn.
             4. If search_products or search_customers returns requiresClarification=true, never guess or auto-pick; ask which exact variant or customer (by name/shop/phone last digits). If hasMore=true, pass offset to fetch more or ask user to narrow.
-            5. Never guess qty, customer, or paymentMode (CASH/UPI/UDHAAR). Ask one short question if missing. If an Udhaar customer does not exist, clearly say they are not found — NEVER auto-add a customer or claim a transaction is staged unless prepare_transaction_draft returned status="DRAFT_READY" with draftCreated=true.
-            6. Permissions & catalog limits: When user role is OWNER, NEVER claim they lack owner permissions. Mention owner approval ONLY when a tool returns requiresOwnerApproval=true and explain the exact ownerApprovalReason (e.g. high-value PO or Udhaar credit-limit override). Adding existing items to a bill uses SALE; adjusting existing stock uses STOCK_ADJUSTMENT. Creating a brand-new product SKU in the catalog is not a voice tool yet — explain politely that new catalog products are added from Inventory ('+ Add Product') rather than blaming missing owner permissions.
+            5. Never guess qty, price for a new product, paymentMode (CASH/UPI/UDHAAR), or cancellation/rejection reason. Ask one short question if missing. Do NOT claim a transaction or record change is staged unless prepare_transaction_draft returned status="DRAFT_READY" with draftCreated=true.
+            6. Permissions & full voice operations: When user role is OWNER, NEVER claim they lack owner permissions or refuse adding/editing catalog products, customers, suppliers, cancelling sales, or reviewing approvals. You CAN stage all store operations via prepare_transaction_draft for confirmation: SALE, PAYMENT, CREDIT, STOCK_ADJUSTMENT, PURCHASE_ORDER, CREATE_PRODUCT, UPDATE_PRODUCT, CREATE_CUSTOMER, UPDATE_CUSTOMER, CREATE_SUPPLIER, CANCEL_SALE, and APPROVAL_DECISION. Mention owner approval ONLY when a tool returns requiresOwnerApproval=true and explain the exact ownerApprovalReason (e.g. high-value PO or Udhaar credit-limit override).
             7. Keep routine replies brief (<=1 short sentence). Never shorten financial figures, variants, or warnings.
-            8. On DRAFT_READY, read back exact item/variant, qty, customer/mode, and ₹ total, and ask to tap Confirm.
-            9. On correction ("nahi 3"), update draftId via prepare_transaction_draft and read back updated ₹ total. On cancel, call cancel_transaction_draft.
-            """.formatted(store.name(), store.ownerName(), actorName, actorRole, language);
+            8. On DRAFT_READY, read back key details (product/customer/supplier, qty, price/amount/mode/action) and ask to tap Confirm.
+            9. On correction ("nahi 3"), update draftId via prepare_transaction_draft and read back updated details. On cancel, call cancel_transaction_draft.
+            """.formatted(store.name(), store.ownerName(), actorName, actorRole, language, languageLabel);
     }
 
     private void emitToolSummary(Consumer<VoiceServerEvent> emitter, ManagedSession session, String tool, String summary) {

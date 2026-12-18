@@ -6,6 +6,7 @@ import com.vyaparvoice.approval.ApprovalRequestRepository;
 import com.vyaparvoice.common.BusinessConflictException;
 import com.vyaparvoice.common.BusinessValidationException;
 import com.vyaparvoice.common.HashUtil;
+import com.vyaparvoice.common.PhoneValidation;
 import com.vyaparvoice.common.ResourceNotFoundException;
 import com.vyaparvoice.common.SearchQueryMatcher;
 import com.vyaparvoice.common.StoreContext;
@@ -121,7 +122,14 @@ public class UdhaarService {
 
     @Transactional(readOnly = true)
     public BigDecimal getTotalCollectedPayments(StoreContext ctx) {
-        BigDecimal total = ledgerRepository.sumTotalPaymentsByStore(ctx.storeId());
+        return getTotalCollectedPayments(ctx, null, null);
+    }
+
+    @Transactional(readOnly = true)
+    public BigDecimal getTotalCollectedPayments(StoreContext ctx, Instant fromTime, Instant toTime) {
+        BigDecimal total = fromTime == null && toTime == null
+            ? ledgerRepository.sumTotalPaymentsByStore(ctx.storeId())
+            : ledgerRepository.sumTotalPaymentsByStoreInRange(ctx.storeId(), fromTime, toTime);
         return total != null ? total : BigDecimal.ZERO;
     }
 
@@ -142,7 +150,7 @@ public class UdhaarService {
     public CustomerResponse createCustomer(StoreContext ctx, CreateCustomerRequest request) {
         String normalizedName = request.name().trim();
         String normalizedShopName = StringUtils.hasText(request.shopName()) ? request.shopName().trim() : null;
-        String normalizedPhone = StringUtils.hasText(request.phone()) ? request.phone().trim() : null;
+        String normalizedPhone = normalizeAndValidatePhone(request.phone());
 
         if (normalizedPhone != null
             && customerRepository.existsByStoreIdAndPhoneIgnoreCase(ctx.storeId(), normalizedPhone)) {
@@ -185,7 +193,7 @@ public class UdhaarService {
 
         String normalizedName = request.name().trim();
         String normalizedShopName = StringUtils.hasText(request.shopName()) ? request.shopName().trim() : null;
-        String normalizedPhone = StringUtils.hasText(request.phone()) ? request.phone().trim() : null;
+        String normalizedPhone = normalizeAndValidatePhone(request.phone());
 
         if (normalizedPhone != null
             && customerRepository.existsByStoreIdAndPhoneIgnoreCaseAndIdNot(ctx.storeId(), normalizedPhone, customerId)) {
@@ -248,6 +256,10 @@ public class UdhaarService {
             .stream()
             .map(LedgerEntryResponse::from)
             .toList();
+    }
+
+    private String normalizeAndValidatePhone(String rawPhone) {
+        return PhoneValidation.normalizeOptionalTenDigit(rawPhone);
     }
 
     @Transactional

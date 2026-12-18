@@ -1,10 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppRoutes } from '../app/App';
 import { AuthProvider } from '../app/AuthContext';
 import { StoreProvider } from '../app/StoreContext';
+import { BANNER_AUTO_HIDE_MS, ErrorBanner, SuccessBanner } from '../components/StateBanner';
 import type { PurchaseOrderResponse } from '../types/api';
 
 const DEMO_STORE = {
@@ -259,9 +260,10 @@ describe('VyaparVoice AI Phase 3 Frontend', () => {
     expect(alertBanner).toHaveTextContent('Unable to reach the server. Please try again in a moment.');
     expect(alertBanner.textContent).not.toMatch(/localhost|8080|Spring Boot|\/api\/v1\//i);
 
-    // Retry same logical submission -> exact same Idempotency-Key sent!
+    // Retry same logical submission -> exact same Idempotency-Key sent, and form closes upon persistence!
     await user.click(screen.getByRole('button', { name: 'Confirm & Create Sale' }));
     expect(await screen.findByText(/exceeds credit limit — pending owner approval/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Create Sale Bill' })).not.toBeInTheDocument();
     expect(capturedKeys).toHaveLength(2);
     expect(capturedKeys[0]).toBe(capturedKeys[1]);
   });
@@ -916,6 +918,81 @@ describe('VyaparVoice AI Phase 3 Frontend', () => {
     expect(screen.getByText('2 bills recorded')).toBeInTheDocument();
   });
 
+  it('defaults both SalesPage and HomeDashboardPage to Today Sales with current date range and switches to Total Sales on toggle', async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/v1/stores/current')) return jsonResponse(DEMO_STORE);
+      if (url.includes('/api/v1/approvals')) return jsonResponse([]);
+      if (url.includes('/api/v1/products/low-stock')) return jsonResponse([]);
+      if (url.includes('/api/v1/products')) return jsonResponse({ content: MAGGI_PRODUCTS, totalElements: 3, totalPages: 1, number: 0, size: 100 });
+      if (url.includes('/api/v1/customers')) return jsonResponse({ content: [SHARMA_CUSTOMER], totalElements: 1, totalPages: 1, number: 0, size: 100 });
+      if (url.includes('/api/v1/purchase-orders')) return jsonResponse({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 100 });
+      if (url.includes('/api/v1/activity')) return jsonResponse({ content: [], totalElements: 0, totalPages: 0, number: 0, size: 1 });
+      if (url.includes('/api/v1/sales/summary')) {
+        if (url.includes('scope=TODAY')) {
+          return jsonResponse({
+            completedSalesCount: 1,
+            completedSalesTotalInr: 140,
+            upiCompletedTotalInr: 140,
+            cashCompletedTotalInr: 0,
+            udhaarCompletedTotalInr: 0,
+            pendingApprovalCreditCount: 0,
+            pendingApprovalCreditTotalInr: 0,
+            udhaarPaymentsCollectedInr: 0,
+            outstandingUdhaarTotalInr: 1200,
+            moneyCollectedTotalInr: 140,
+          });
+        }
+        return jsonResponse({
+          completedSalesCount: 5,
+          completedSalesTotalInr: 950,
+          upiCompletedTotalInr: 550,
+          cashCompletedTotalInr: 400,
+          udhaarCompletedTotalInr: 0,
+          pendingApprovalCreditCount: 0,
+          pendingApprovalCreditTotalInr: 0,
+          udhaarPaymentsCollectedInr: 0,
+          outstandingUdhaarTotalInr: 1200,
+          moneyCollectedTotalInr: 950,
+        });
+      }
+      if (url.includes('/api/v1/sales?')) {
+        return jsonResponse({ content: [], totalElements: 0, totalPages: 1, number: 0, size: 50 });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const salesView = renderAt('/sales');
+    expect(await screen.findByText(/Today's Completed Sales \(1 bill\)/i)).toBeInTheDocument();
+    expect(screen.getAllByText('₹140').length).toBeGreaterThanOrEqual(1);
+    const todayTab = screen.getByRole('tab', { name: /Today's Sales/i });
+    const totalTab = screen.getByRole('tab', { name: /Total Sales/i });
+    expect(todayTab).toHaveAttribute('aria-selected', 'true');
+    expect(totalTab).toHaveAttribute('aria-selected', 'false');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/sales\?.*from=.*to=/),
+      expect.anything()
+    );
+
+    await user.click(totalTab);
+    expect(await screen.findByText(/Total Completed Sales \(5 bills\)/i)).toBeInTheDocument();
+    expect(totalTab).toHaveAttribute('aria-selected', 'true');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/sales\/summary\?scope=TOTAL/),
+      expect.anything()
+    );
+    salesView.unmount();
+
+    renderAt('/');
+    expect(await screen.findByText('₹140')).toBeInTheDocument();
+    expect(screen.getByText('1 bill recorded')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Total Sales/i }));
+    expect(await screen.findByText('₹950')).toBeInTheDocument();
+    expect(screen.getByText('5 bills recorded')).toBeInTheDocument();
+  });
+
   it('paginates InventoryPage beyond initial page, searches full catalog including out-of-stock items, and shows ambiguous variants', async () => {
     const user = userEvent.setup();
     const page1Product = {
@@ -1098,5 +1175,114 @@ describe('VyaparVoice AI Phase 3 Frontend', () => {
     expect(await screen.findByText('Latest Khata Entry')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Load Earlier Entries' }));
     expect(await screen.findByText('Older Khata Entry')).toBeInTheDocument();
+  });
+
+  it('closes Create Sale Bill form immediately after persisting a sale and blocks double-submit duplicates', async () => {
+    const user = userEvent.setup();
+    let createCalls = 0;
+    let resolvePost: ((res: Response) => void) | null = null;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = (init?.method ?? 'GET').toUpperCase();
+        if (url.includes('/api/v1/stores/current')) return jsonResponse(DEMO_STORE);
+        if (url.includes('/api/v1/approvals')) return jsonResponse([]);
+        if (url.includes('/api/v1/products')) {
+          return jsonResponse({ content: MAGGI_PRODUCTS, totalElements: 3, totalPages: 1, number: 0, size: 100 });
+        }
+        if (url.includes('/api/v1/customers')) {
+          return jsonResponse({ content: [SHARMA_CUSTOMER], totalElements: 1, totalPages: 1, number: 0, size: 100 });
+        }
+        if (url.includes('/api/v1/sales/summary')) {
+          return jsonResponse({
+            completedSalesCount: createCalls > 0 ? 1 : 0,
+            completedSalesTotalInr: createCalls > 0 ? 14 : 0,
+            upiCompletedTotalInr: createCalls > 0 ? 14 : 0,
+            cashCompletedTotalInr: 0,
+            udhaarCompletedTotalInr: 0,
+            pendingApprovalCreditCount: 0,
+            pendingApprovalCreditTotalInr: 0,
+            udhaarPaymentsCollectedInr: 0,
+            outstandingUdhaarTotalInr: 1200,
+            moneyCollectedTotalInr: createCalls > 0 ? 14 : 0,
+          });
+        }
+        if (url.endsWith('/api/v1/sales') && method === 'POST') {
+          createCalls += 1;
+          return new Promise<Response>((resolve) => {
+            resolvePost = resolve;
+          });
+        }
+        if (url.includes('/api/v1/sales?')) {
+          return jsonResponse({ content: [], totalElements: 0, totalPages: 1, number: 0, size: 50 });
+        }
+        return jsonResponse({});
+      })
+    );
+
+    renderAt('/sales?new=1');
+    await screen.findByRole('heading', { name: 'Create Sale Bill' });
+
+    const submitBtn = screen.getByRole('button', { name: 'Confirm & Create Sale' });
+    // Rapid double-click must only trigger ONE POST /api/v1/sales
+    await user.dblClick(submitBtn);
+    expect(createCalls).toBe(1);
+    expect(screen.getByRole('button', { name: 'Submitting Sale...' })).toBeDisabled();
+
+    resolvePost!(
+      new Response(
+        JSON.stringify({
+          id: 'sale-single-1',
+          storeId: DEMO_STORE.id,
+          billNumber: 'BILL-3001',
+          customerId: null,
+          customerLabel: 'Walk-in Customer',
+          paymentMode: 'UPI',
+          channel: 'QUICK_BILL',
+          totalAmountInr: 14,
+          status: 'COMPLETED',
+          approvalRequestId: null,
+          items: [],
+          createdAt: '2026-12-10T01:20:00Z',
+          duplicateReplay: false,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+
+    expect(await screen.findByText(/Recorded sale BILL-3001 for ₹14 \(UPI\)/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Create Sale Bill' })).not.toBeInTheDocument();
+    expect(createCalls).toBe(1);
+  });
+
+  it('auto-dismisses both SuccessBanner and ErrorBanner automatically after 5 seconds', () => {
+    vi.useFakeTimers();
+    try {
+      render(
+        <div>
+          <SuccessBanner message="Saved successfully" />
+          <ErrorBanner message="Something failed" />
+        </div>
+      );
+
+      expect(screen.getByText('Saved successfully')).toBeInTheDocument();
+      expect(screen.getByText('Something failed')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(BANNER_AUTO_HIDE_MS - 1);
+      });
+      expect(screen.getByText('Saved successfully')).toBeInTheDocument();
+      expect(screen.getByText('Something failed')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.queryByText('Saved successfully')).not.toBeInTheDocument();
+      expect(screen.queryByText('Something failed')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

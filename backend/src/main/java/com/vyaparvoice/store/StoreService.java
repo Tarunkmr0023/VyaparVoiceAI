@@ -5,6 +5,7 @@ import com.vyaparvoice.common.BusinessValidationException;
 import com.vyaparvoice.common.ForbiddenAccessException;
 import com.vyaparvoice.common.ResourceNotFoundException;
 import com.vyaparvoice.common.StoreContext;
+import com.vyaparvoice.common.SupportedLanguages;
 import com.vyaparvoice.store.StoreDtos.StoreResponse;
 import com.vyaparvoice.store.StoreDtos.UpdateStoreRequest;
 import java.util.Set;
@@ -16,7 +17,6 @@ import org.springframework.util.StringUtils;
 @Service
 public class StoreService {
 
-    private static final Set<String> SUPPORTED_LANGUAGES = Set.of("hi", "hinglish", "en");
     private static final Set<String> SUPPORTED_PO_POLICIES = Set.of("CONFIRM_WITHIN_LIMIT", "REQUIRE_APPROVAL");
 
     private final StoreRepository storeRepository;
@@ -41,10 +41,10 @@ public class StoreService {
             );
         }
         String language = request.preferredLanguage().trim().toLowerCase();
-        if (!SUPPORTED_LANGUAGES.contains(language)) {
+        if (!SupportedLanguages.isSupported(language)) {
             throw new BusinessValidationException(
                 "INVALID_LANGUAGE",
-                "preferredLanguage must be one of: hi, hinglish, en"
+                "preferredLanguage must be one of: " + SupportedLanguages.codesCsv()
             );
         }
 

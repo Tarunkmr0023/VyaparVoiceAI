@@ -1,7 +1,7 @@
-import { useCallback } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useStore } from '../../app/StoreContext';
-import { ErrorBanner, LoadingCard } from '../../components/StateBanner';
+import { ErrorBanner, LoadingCard, SuccessBanner } from '../../components/StateBanner';
 import { StatusBadge } from '../../components/StatusBadge';
 import { AppShell } from '../../components/layout/AppShell';
 import { useAsyncResource } from '../../hooks/useAsyncResource';
@@ -13,15 +13,33 @@ import {
   salesApi,
   udhaarApi,
 } from '../../services/vyaparApi';
-import { formatDateTime, formatInr } from '../../utils/format';
+import { formatDateTime, formatInr, getLocalTodayIsoRange } from '../../utils/format';
 
 export function HomeDashboardPage() {
+  const location = useLocation();
+  const storeSavedMessage =
+    typeof (location.state as { storeSavedMessage?: unknown } | null)?.storeSavedMessage === 'string'
+      ? ((location.state as { storeSavedMessage: string }).storeSavedMessage)
+      : null;
   const { store, error: storeError, refreshStore } = useStore();
+  const [salesScope, setSalesScope] = useState<'TODAY' | 'TOTAL'>('TODAY');
 
   const loadDashboard = useCallback(async () => {
+    const todayRange = salesScope === 'TODAY' ? getLocalTodayIsoRange() : null;
     const [salesPage, salesSummary, customersPage, lowStock, posPage, approvals, activityPage] = await Promise.all([
-      salesApi.list({ page: 0, size: 100 }),
-      salesApi.summary().catch(() => null),
+      salesApi.list({
+        from: todayRange?.from,
+        to: todayRange?.to,
+        page: 0,
+        size: 100,
+      }),
+      salesApi
+        .summary(
+          todayRange
+            ? { scope: 'TODAY', from: todayRange.from, to: todayRange.to, tz: todayRange.timeZone }
+            : { scope: 'TOTAL' }
+        )
+        .catch(() => null),
       udhaarApi.listCustomers(0, 100),
       productApi.listLowStock(),
       purchaseOrderApi.list(undefined, 0, 100),
@@ -57,13 +75,14 @@ export function HomeDashboardPage() {
       pendingApprovals: approvals,
       latestActivity: activityPage.content[0] ?? null,
     };
-  }, []);
+  }, [salesScope]);
 
-  const { data, loading, error, reload } = useAsyncResource(loadDashboard, []);
+  const { data, loading, error, reload } = useAsyncResource(loadDashboard, [salesScope]);
 
   return (
     <AppShell>
       <div className="px-4 py-4 flex flex-col gap-5">
+        {storeSavedMessage ? <SuccessBanner message={storeSavedMessage} /> : null}
         {storeError ? <ErrorBanner message={storeError} onRetry={refreshStore} /> : null}
 
         {/* Primary Vyapar Teal Voice Hero Card */}
@@ -119,6 +138,42 @@ export function HomeDashboardPage() {
 
         {data ? (
           <>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h2 className="font-label text-label-lg text-light-on-surface-variant">Store Overview</h2>
+              <div
+                role="tablist"
+                aria-label="Dashboard sales timeframe"
+                className="inline-flex p-1 rounded-full bg-light-surface-container border border-light-outline-variant gap-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={salesScope === 'TODAY'}
+                  onClick={() => setSalesScope('TODAY')}
+                  className={`min-h-[34px] px-3 rounded-full font-label text-label-sm transition-colors duration-state-change ${
+                    salesScope === 'TODAY'
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'text-light-on-surface-variant hover:bg-light-surface-container-high'
+                  }`}
+                >
+                  Today&apos;s Sales
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={salesScope === 'TOTAL'}
+                  onClick={() => setSalesScope('TOTAL')}
+                  className={`min-h-[34px] px-3 rounded-full font-label text-label-sm transition-colors duration-state-change ${
+                    salesScope === 'TOTAL'
+                      ? 'bg-light-primary text-light-on-primary'
+                      : 'text-light-on-surface-variant hover:bg-light-surface-container-high'
+                  }`}
+                >
+                  Total Sales
+                </button>
+              </div>
+            </div>
+
             {/* 2x2 Glanceable Business Metrics (100% live backend aggregates) */}
             <section aria-label="Store Summary" className="grid grid-cols-2 md:grid-cols-4 gap-3 items-stretch">
               <Link
@@ -126,7 +181,9 @@ export function HomeDashboardPage() {
                 className="h-full rounded-lg bg-light-surface-container-lowest border border-light-outline-variant p-4 flex flex-col justify-between gap-3 hover:bg-light-surface-container-low transition-colors duration-state-change"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-label text-label-lg text-light-on-surface-variant">Completed Sales</span>
+                  <span className="font-label text-label-lg text-light-on-surface-variant">
+                    {salesScope === 'TODAY' ? "Today's Sales" : 'Total Sales'}
+                  </span>
                   <span className="material-symbols-outlined text-light-primary text-[20px]" aria-hidden="true">
                     payments
                   </span>

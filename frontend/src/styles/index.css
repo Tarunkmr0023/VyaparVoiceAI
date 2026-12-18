@@ -3,14 +3,29 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
   body {
-    background-color: #f7faf8;
-    color: #181c1c;
+    background-color: rgb(var(--color-surface-rgb, 247 250 248));
+    color: rgb(var(--color-on-surface-rgb, 24 28 28));
     font-family: 'Instrument Sans', sans-serif;
   }
 
+  input:not([type='color']):not([type='checkbox']):not([type='radio']),
+  select,
+  textarea {
+    background-color: rgb(var(--color-surface-container-lowest-rgb, 255 255 255));
+    color: rgb(var(--color-on-surface-rgb, 24 28 28));
+  }
+
   :focus-visible {
-    outline: 2px solid #005c55;
+    outline: 2px solid rgb(var(--color-primary-rgb, 0 92 85));
     outline-offset: 2px;
   }
 }

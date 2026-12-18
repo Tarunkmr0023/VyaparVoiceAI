@@ -185,6 +185,23 @@ class SalesPersistenceRestartIntegrationTest {
         assertThat(updatedSummary.cashCompletedTotalInr()).isEqualByComparingTo("42.00");
         assertThat(updatedSummary.cancelledSalesCount()).isEqualTo(1);
 
+        // 4. Backdate postRestartSale by 3 days -> scope=TODAY excludes it while scope=TOTAL includes it
+        jdbc2.update("UPDATE sales SET created_at = NOW() - INTERVAL '3 days' WHERE id = ?", postRestartSale.id());
+        SaleSummaryResponse todaySummary = rest2.getForObject(
+            baseUrl2 + "/api/v1/sales/summary?scope=TODAY&tz=Asia/Kolkata",
+            SaleSummaryResponse.class
+        );
+        SaleSummaryResponse allTimeSummary = rest2.getForObject(
+            baseUrl2 + "/api/v1/sales/summary?scope=TOTAL",
+            SaleSummaryResponse.class
+        );
+        assertThat(todaySummary).isNotNull();
+        assertThat(todaySummary.completedSalesCount()).isEqualTo(3);
+        assertThat(todaySummary.completedSalesTotalInr()).isEqualByComparingTo("109.00");
+        assertThat(allTimeSummary).isNotNull();
+        assertThat(allTimeSummary.completedSalesCount()).isEqualTo(4);
+        assertThat(allTimeSummary.completedSalesTotalInr()).isEqualByComparingTo("123.00");
+
         cleanupTestRows(jdbc2);
         activeContext.close();
         activeContext = null;

@@ -12,6 +12,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vyaparvoice.security.JwtTokenService;
 import com.vyaparvoice.store.StoreRepository;
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -256,6 +257,18 @@ class FinalGapCrudAndIsolationIntegrationTest {
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
 
+        // Invalid phone formats (+91 prefix, <10 digits, >10 digits, spaces) must fail validation on create
+        for (String badPhone : List.of("+91 90000 11223", "+919000011223", "90000 11223", "900001122", "90000112230", "09000011223")) {
+            mockMvc.perform(post("/api/v1/customers")
+                    .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name": "Bad Phone Customer", "phone": "%s", "creditLimitInr": 1000}
+                        """.formatted(badPhone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        }
+
         // Create customer succeeds and starts at 0 balance (ignoring attempted balance/storeId injection)
         MvcResult createdRes = mockMvc.perform(post("/api/v1/customers")
                 .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
@@ -265,13 +278,14 @@ class FinalGapCrudAndIsolationIntegrationTest {
                       "storeId": "%s",
                       "name": "Gap Test Customer",
                       "shopName": "Gap Traders",
-                      "phone": "+91 90000 11223",
+                      "phone": "9000011223",
                       "creditLimitInr": 6000.00,
                       "currentBalanceInr": 9999.00
                     }
                     """.formatted(otherStoreId)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.storeId").value(DEMO_STORE_ID.toString()))
+            .andExpect(jsonPath("$.phone").value("9000011223"))
             .andExpect(jsonPath("$.currentBalanceInr").value(0.0))
             .andExpect(jsonPath("$.creditLimitInr").value(6000.00))
             .andReturn();
@@ -283,7 +297,7 @@ class FinalGapCrudAndIsolationIntegrationTest {
                 .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"name": "Gap Test Dup", "phone": "+91 90000 11223", "creditLimitInr": 2500}
+                    {"name": "Gap Test Dup", "phone": "9000011223", "creditLimitInr": 2500}
                     """))
             .andExpect(status().isConflict())
             .andExpect(jsonPath("$.errorCode").value("DUPLICATE_CUSTOMER"));
@@ -293,7 +307,7 @@ class FinalGapCrudAndIsolationIntegrationTest {
                 .header("X-Store-Id", otherStoreId)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""
-                    {"name": "Other Store Customer", "phone": "+91 90000 11223", "creditLimitInr": 2500}
+                    {"name": "Other Store Customer", "phone": "9000011223", "creditLimitInr": 2500}
                     """))
             .andExpect(status().isCreated());
 
@@ -304,6 +318,7 @@ class FinalGapCrudAndIsolationIntegrationTest {
             CUSTOMER_SHARMA_ID
         );
 
+        // Invalid phone on edit must fail validation
         mockMvc.perform(put("/api/v1/customers/{id}", CUSTOMER_SHARMA_ID)
                 .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
                 .contentType(MediaType.APPLICATION_JSON)
@@ -312,12 +327,27 @@ class FinalGapCrudAndIsolationIntegrationTest {
                       "name": "Ramesh Sharma Ji",
                       "shopName": "Sharma General Store",
                       "phone": "+91 98112 44019",
+                      "creditLimitInr": 7500.00
+                    }
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+
+        mockMvc.perform(put("/api/v1/customers/{id}", CUSTOMER_SHARMA_ID)
+                .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "name": "Ramesh Sharma Ji",
+                      "shopName": "Sharma General Store",
+                      "phone": "9811244019",
                       "creditLimitInr": 7500.00,
                       "currentBalanceInr": 0.00
                     }
                     """))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.name").value("Ramesh Sharma Ji"))
+            .andExpect(jsonPath("$.phone").value("9811244019"))
             .andExpect(jsonPath("$.creditLimitInr").value(7500.00))
             .andExpect(jsonPath("$.currentBalanceInr").value(1200.00));
 
@@ -346,6 +376,18 @@ class FinalGapCrudAndIsolationIntegrationTest {
         String otherStoreId = otherStore.get("store").get("id").asText();
         String otherToken = otherStore.get("accessToken").asText();
 
+        // Invalid supplier phone formats (+91 prefix, <10 digits, >10 digits) fail validation
+        for (String badPhone : List.of("+91 98990 12345", "+919899012345", "989901234", "98990123456")) {
+            mockMvc.perform(post("/api/v1/suppliers")
+                    .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name": "Bad Phone Supplier", "phone": "%s"}
+                        """.formatted(badPhone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        }
+
         // Create supplier in Demo Store
         MvcResult createSupRes = mockMvc.perform(post("/api/v1/suppliers")
                 .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
@@ -354,13 +396,14 @@ class FinalGapCrudAndIsolationIntegrationTest {
                     {
                       "name": "Gap Supplier Agencies",
                       "contactName": "Vikash Jain",
-                      "phone": "+91 98990 12345",
+                      "phone": "9899012345",
                       "gstin": "07AAACG9999K1Z1",
                       "address": "Sadar Bazar, Delhi"
                     }
                     """))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.name").value("Gap Supplier Agencies"))
+            .andExpect(jsonPath("$.phone").value("9899012345"))
             .andExpect(jsonPath("$.storeId").value(DEMO_STORE_ID.toString()))
             .andReturn();
         String demoSupId = objectMapper.readTree(createSupRes.getResponse().getContentAsString()).get("id").asText();
@@ -396,6 +439,59 @@ class FinalGapCrudAndIsolationIntegrationTest {
             .andExpect(status().isNotFound())
             .andExpect(jsonPath("$.errorCode").value("SUPPLIER_NOT_FOUND"));
         assertThat(otherSupId).isNotEqualTo(demoSupId);
+
+        // Supplier create rejects +91 prefix or non-10-digit phone numbers
+        mockMvc.perform(post("/api/v1/suppliers")
+                .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name": "Invalid Phone Supplier", "phone": "+919899012345"}
+                    """))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+
+        // Update supplier details within own store succeeds with exact 10-digit phone
+        mockMvc.perform(put("/api/v1/suppliers/{id}", demoSupId)
+                .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "name": "Gap Supplier Agencies Updated",
+                      "contactName": "Nitin Gupta",
+                      "phone": "9811122233",
+                      "gstin": "07aaacg9999k1z2",
+                      "address": "Chandni Chowk, Delhi"
+                    }
+                    """))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.name").value("Gap Supplier Agencies Updated"))
+            .andExpect(jsonPath("$.contactName").value("Nitin Gupta"))
+            .andExpect(jsonPath("$.phone").value("9811122233"))
+            .andExpect(jsonPath("$.gstin").value("07AAACG9999K1Z2"))
+            .andExpect(jsonPath("$.address").value("Chandni Chowk, Delhi"));
+
+        // Supplier update rejects non-10-digit phones (under 10, over 10, or prefixed)
+        for (String badPhone : List.of("+919811122233", "981112223", "98111222334")) {
+            mockMvc.perform(put("/api/v1/suppliers/{id}", demoSupId)
+                    .with(AuthTestSupport.demoStoreAuth(jwtTokenService, storeRepository))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("""
+                        {"name": "Gap Supplier Agencies Updated", "phone": "%s"}
+                        """.formatted(badPhone)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+        }
+
+        // Cross-store supplier update returns 404 SUPPLIER_NOT_FOUND
+        mockMvc.perform(put("/api/v1/suppliers/{id}", demoSupId)
+                .header("Authorization", "Bearer " + otherToken)
+                .header("X-Store-Id", otherStoreId)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {"name": "Hijack Supplier", "phone": "9811122233"}
+                    """))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.errorCode").value("SUPPLIER_NOT_FOUND"));
     }
 
     private JsonNode registerStore(String storeName, String ownerName, String email, String password) throws Exception {

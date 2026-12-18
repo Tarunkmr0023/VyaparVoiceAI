@@ -11,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vyaparvoice.common.HashUtil;
 import com.vyaparvoice.common.StoreContext;
+import com.vyaparvoice.common.SupportedLanguages;
 import com.vyaparvoice.security.AuthProperties;
 import com.vyaparvoice.store.StoreEntity;
 import com.vyaparvoice.store.StoreRepository;
@@ -515,5 +516,50 @@ class StoreAuthAndIsolationIntegrationTest {
         mac.init(new SecretKeySpec(authProperties.getJwtSecret().getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String sig = encoder.encodeToString(mac.doFinal(signingInput.getBytes(StandardCharsets.UTF_8)));
         return signingInput + "." + sig;
+    }
+
+    @Test
+    void supportedLanguagesEndpointIsPublicMatchesBackendRegistryAndValidationRejectsUnsupportedLanguages() throws Exception {
+        MvcResult langRes = mockMvc.perform(get("/api/v1/auth/languages"))
+            .andExpect(status().isOk())
+            .andReturn();
+        JsonNode langArray = objectMapper.readTree(langRes.getResponse().getContentAsString());
+        assertThat(langArray.isArray()).isTrue();
+        assertThat(langArray.size()).isEqualTo(SupportedLanguages.options().size());
+        List<String> returnedCodes = new java.util.ArrayList<>();
+        langArray.forEach(node -> returnedCodes.add(node.get("code").asText()));
+        assertThat(returnedCodes).containsExactlyElementsOf(
+            SupportedLanguages.options().stream().map(SupportedLanguages.LanguageOption::code).toList()
+        );
+
+        String email = "punjabi-store-" + UUID.randomUUID().toString().substring(0, 8) + "@example.in";
+        mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "storeName": "Khalsa Kirana",
+                      "ownerName": "Gurpreet Singh",
+                      "email": "%s",
+                      "password": "StrongPassword#1",
+                      "preferredLanguage": "pa"
+                    }
+                    """.formatted(email)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.store.preferredLanguage").value("pa"));
+
+        String badEmail = "badlang-" + UUID.randomUUID().toString().substring(0, 8) + "@example.in";
+        mockMvc.perform(post("/api/v1/auth/register")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                    {
+                      "storeName": "Bad Lang Kirana",
+                      "ownerName": "Test",
+                      "email": "%s",
+                      "password": "StrongPassword#1",
+                      "preferredLanguage": "xx"
+                    }
+                    """.formatted(badEmail)))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.errorCode").value("INVALID_LANGUAGE"));
     }
 }

@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { resolveSafeAuthRedirect, useAuth } from '../../app/AuthContext';
+import { PasswordInput } from '../../components/PasswordInput';
 import { ErrorBanner } from '../../components/StateBanner';
+import { ThemeModeToggle } from '../../components/ThemeColorPicker';
 import { getErrorMessage } from '../../services/apiClient';
 
 export function LoginPage() {
@@ -49,7 +51,10 @@ export function LoginPage() {
   return (
     <div className="min-h-screen bg-light-surface text-light-on-surface flex flex-col justify-center px-4 py-8">
       <div className="w-full max-w-md mx-auto flex flex-col gap-6">
-        <header className="flex flex-col items-center text-center gap-3">
+        <header className="relative flex flex-col items-center text-center gap-3">
+          <div className="absolute right-0 top-0">
+            <ThemeModeToggle variant="icon" />
+          </div>
           <div className="w-16 h-16 rounded-xl bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
             <span className="material-symbols-outlined text-[32px]" aria-hidden="true">
               storefront
@@ -91,18 +96,14 @@ export function LoginPage() {
             />
           </label>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-label text-label-lg text-light-on-surface">Password</span>
-            <input
-              type="password"
-              name="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter password"
-              className="w-full min-h-[48px] px-4 py-3 rounded-md bg-light-surface-container-lowest border border-light-outline-variant text-body-lg text-light-on-surface"
-            />
-          </label>
+          <PasswordInput
+            label="Password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Enter password"
+          />
 
           <button
             type="submit"

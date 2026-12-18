@@ -32,16 +32,35 @@ public interface SaleRepository extends JpaRepository<SaleEntity, UUID> {
     long countByStoreIdAndStatus(UUID storeId, String status);
 
     @Query("""
+        SELECT COUNT(s)
+        FROM SaleEntity s
+        WHERE s.storeId = :storeId
+          AND s.status = :status
+          AND (CAST(:fromTime AS timestamp) IS NULL OR s.createdAt >= :fromTime)
+          AND (CAST(:toTime AS timestamp) IS NULL OR s.createdAt <= :toTime)
+        """)
+    long countByStoreAndStatusInRange(
+        @Param("storeId") UUID storeId,
+        @Param("status") String status,
+        @Param("fromTime") Instant fromTime,
+        @Param("toTime") Instant toTime
+    );
+
+    @Query("""
         SELECT COALESCE(SUM(s.totalAmountInr), 0)
         FROM SaleEntity s
         WHERE s.storeId = :storeId
           AND s.status = :status
           AND (:paymentMode IS NULL OR s.paymentMode = :paymentMode)
+          AND (CAST(:fromTime AS timestamp) IS NULL OR s.createdAt >= :fromTime)
+          AND (CAST(:toTime AS timestamp) IS NULL OR s.createdAt <= :toTime)
         """)
-    BigDecimal sumTotalByStoreAndStatusAndPaymentMode(
+    BigDecimal sumTotalByStoreAndStatusAndPaymentModeInRange(
         @Param("storeId") UUID storeId,
         @Param("status") String status,
-        @Param("paymentMode") String paymentMode
+        @Param("paymentMode") String paymentMode,
+        @Param("fromTime") Instant fromTime,
+        @Param("toTime") Instant toTime
     );
 
     @Query("""

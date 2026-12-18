@@ -13,11 +13,16 @@ import com.vyaparvoice.activity.ActivityService;
 import com.vyaparvoice.activity.AiActionLogEntity;
 import com.vyaparvoice.activity.AiActionLogRepository;
 import com.vyaparvoice.activity.AiTelemetryService;
+import com.vyaparvoice.approval.ApprovalDtos.ApprovalResponse;
+import com.vyaparvoice.approval.ApprovalService;
 import com.vyaparvoice.common.StoreContext;
 import com.vyaparvoice.product.ProductDtos.ProductResponse;
 import com.vyaparvoice.product.ProductDtos.ProductSearchResponse;
 import com.vyaparvoice.product.ProductService;
 import com.vyaparvoice.purchaseorder.SupplierService;
+import com.vyaparvoice.sales.SaleDtos.SaleResponse;
+import com.vyaparvoice.sales.SaleDtos.SaleSummaryResponse;
+import com.vyaparvoice.sales.SaleService;
 import com.vyaparvoice.store.StoreDtos.StoreResponse;
 import com.vyaparvoice.store.StoreService;
 import com.vyaparvoice.udhaar.UdhaarService;
@@ -68,6 +73,10 @@ class Phase4VoiceGatewayUnitTest {
     @Mock
     private ActivityService activityService;
     @Mock
+    private SaleService saleService;
+    @Mock
+    private ApprovalService approvalService;
+    @Mock
     private AiActionLogRepository aiActionLogRepository;
     @Mock
     private GeminiLiveClient geminiLiveClient;
@@ -86,7 +95,7 @@ class Phase4VoiceGatewayUnitTest {
 
         telemetryService = new AiTelemetryService(aiActionLogRepository, voiceProperties);
         toolExecutor = new VoiceToolExecutor(
-            productService, udhaarService, supplierService, storeService, voiceDraftService, activityService
+            productService, udhaarService, supplierService, storeService, voiceDraftService, activityService, saleService, approvalService
         );
     }
 
@@ -99,14 +108,23 @@ class Phase4VoiceGatewayUnitTest {
         assertThat(declaredNames).containsExactlyInAnyOrder(
             "search_products",
             "get_product_stock",
+            "get_low_stock_products",
+            "get_out_of_stock_products",
             "search_customers",
             "get_customer_balance",
             "get_customer_ledger",
             "search_suppliers",
+            "list_recent_sales",
+            "get_sales_summary",
+            "list_pending_approvals",
             "prepare_transaction_draft",
             "cancel_transaction_draft"
         );
-        assertThat(declaredNames).doesNotContain("create_sale", "record_payment", "adjust_stock", "create_purchase_order");
+        assertThat(declaredNames).doesNotContain(
+            "create_sale", "record_payment", "adjust_stock", "create_purchase_order",
+            "create_product", "update_product", "create_customer", "update_customer",
+            "create_supplier", "cancel_sale", "approve_request"
+        );
 
         ToolExecutionOutcome blocked = toolExecutor.execute(CTX, "create_sale", Map.of(), null, "hinglish");
         assertThat(blocked.succeeded()).isFalse();
@@ -427,7 +445,10 @@ class Phase4VoiceGatewayUnitTest {
         String sysPrompt = cfgCaptor.getValue().systemInstruction();
         assertThat(sysPrompt).contains("Current user: Rajesh Gupta (OWNER)");
         assertThat(sysPrompt).contains("NEVER claim they lack owner permissions");
-        assertThat(sysPrompt).contains("Inventory ('+ Add Product')");
+        assertThat(sysPrompt).contains("CREATE_PRODUCT");
+        assertThat(sysPrompt).contains("CREATE_CUSTOMER");
+        assertThat(sysPrompt).contains("Punjabi");
+        assertThat(sysPrompt).contains("Gujarati");
 
         // PO draft stage includes stable idempotencyKey and exact ownerApprovalReason when > limit
         UUID supId = UUID.randomUUID();
@@ -531,5 +552,125 @@ class Phase4VoiceGatewayUnitTest {
         assertThat(summaryLog.getTurnDiagnosticsJson()).contains("\"deltaThinking\":null");
         assertThat(summaryLog.getTurnDiagnosticsJson()).contains("\"deltaThinking\":22");
         assertThat(summaryLog.getTurnDiagnosticsJson()).contains("postToolModelResponseMs");
+    }
+
+    @Test
+    void supportsStagingProductCustomerSupplierCancelSaleAndApprovalDraftsPlusPunjabiLanguagePrompt() {
+        when(storeService.getCurrentStore(CTX)).thenReturn(
+            new StoreResponse(STORE_ID, "Gupta Kirana", "Rajesh Gupta", "pa", new BigDecimal("10000"), new BigDecimal("3500"), "CONFIRM_WITHIN_LIMIT", Instant.now(), Instant.now())
+        );
+        GeminiLiveSession mockGeminiSession = mock(GeminiLiveSession.class);
+        when(geminiLiveClient.connect(any(GeminiLiveConfig.class), any())).thenReturn(mockGeminiSession);
+        when(aiActionLogRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        VoiceSessionManager manager = new VoiceSessionManager(
+            geminiLiveClient, toolExecutor, storeService, activityService, telemetryService, voiceProperties, objectMapper
+        );
+        List<VoiceServerEvent> events = new CopyOnWriteArrayList<>();
+        manager.handleClientMessage("s-pa", CTX, new VoiceClientMessage("start_session", "pa", null, null, null, null, null, null), events::add);
+        ArgumentCaptor<GeminiLiveConfig> cfgCaptor = ArgumentCaptor.forClass(GeminiLiveConfig.class);
+        verify(geminiLiveClient).connect(cfgCaptor.capture(), any());
+        assertThat(cfgCaptor.getValue().systemInstruction()).contains("Default lang: pa (ਪੰਜਾਬੀ (Punjabi))");
+        assertThat(cfgCaptor.getValue().systemInstruction()).contains("NEVER claim you cannot speak or write Punjabi");
+
+        // Read tools: sales summary & low stock
+        when(saleService.getSummary(CTX)).thenReturn(
+            new SaleSummaryResponse(2L, new BigDecimal("450"), new BigDecimal("300"), new BigDecimal("150"), BigDecimal.ZERO, 0L, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("450"), 0L, BigDecimal.ZERO)
+        );
+        ToolExecutionOutcome sumOut = toolExecutor.execute(CTX, "get_sales_summary", Map.of(), null, "pa");
+        assertThat(sumOut.succeeded()).isTrue();
+        assertThat(sumOut.toolResponsePayload()).containsEntry("completedSalesTotalInr", new BigDecimal("450"));
+
+        // Stage CREATE_PRODUCT draft cleanly without touching productService.createProduct directly
+        when(productService.searchProducts(CTX, "SKU-PG10")).thenReturn(new ProductSearchResponse("SKU-PG10", 0, false, List.of()));
+        when(voiceDraftService.saveDraft(any(), any(), any(), any(), any(), any(), any(), any())).thenAnswer(inv -> {
+            VoiceDraftEntity d = new VoiceDraftEntity();
+            d.setId(UUID.randomUUID());
+            d.setStoreId(STORE_ID);
+            d.setActionType(inv.getArgument(2));
+            d.setStatus("READY");
+            return d;
+        });
+
+        ToolExecutionOutcome prodDraft = toolExecutor.execute(
+            CTX,
+            "prepare_transaction_draft",
+            Map.of(
+                "actionType", "CREATE_PRODUCT",
+                "rawTranscript", "Parle G 10 rupaye packet add karo",
+                "sku", "SKU-PG10",
+                "productName", "Parle G Gold",
+                "unitLabel", "pkt",
+                "unitPriceInr", 10,
+                "stockQty", 25
+            ),
+            null,
+            "pa"
+        );
+        assertThat(prodDraft.succeeded()).isTrue();
+        assertThat(prodDraft.toolResponsePayload()).containsEntry("status", "DRAFT_READY").containsEntry("sku", "SKU-PG10");
+        verify(productService, never()).createProduct(any(), any());
+
+        // Stage CREATE_CUSTOMER draft cleanly
+        ToolExecutionOutcome custDraft = toolExecutor.execute(
+            CTX,
+            "prepare_transaction_draft",
+            Map.of(
+                "actionType", "CREATE_CUSTOMER",
+                "rawTranscript", "Harpreet Singh naya customer add karo",
+                "name", "Harpreet Singh",
+                "shopName", "Singh Dairy",
+                "phone", "9876501234",
+                "creditLimitInr", 2000
+            ),
+            null,
+            "pa"
+        );
+        assertThat(custDraft.succeeded()).isTrue();
+        assertThat(custDraft.toolResponsePayload()).containsEntry("status", "DRAFT_READY").containsEntry("name", "Harpreet Singh");
+        verify(udhaarService, never()).createCustomer(any(), any());
+
+        // Stage CANCEL_SALE draft + verify APPROVAL_DECISION staging
+        UUID saleId = UUID.randomUUID();
+        when(saleService.getSale(CTX, saleId)).thenReturn(
+            new SaleResponse(saleId, STORE_ID, "BILL-1010", null, "Walk-in", "CASH", "POS", new BigDecimal("140"), "COMPLETED", null, List.of(), Instant.now(), false, null, null, null)
+        );
+        ToolExecutionOutcome cancelDraft = toolExecutor.execute(
+            CTX,
+            "prepare_transaction_draft",
+            Map.of(
+                "actionType", "CANCEL_SALE",
+                "rawTranscript", "Bill 1010 cancel karo customer returned",
+                "saleId", saleId.toString(),
+                "reason", "Customer returned items"
+            ),
+            null,
+            "pa"
+        );
+        assertThat(cancelDraft.succeeded()).isTrue();
+        assertThat(cancelDraft.toolResponsePayload()).containsEntry("status", "DRAFT_READY").containsEntry("billNumber", "BILL-1010");
+        verify(saleService, never()).cancelSale(any(), any(), any(), any());
+
+        UUID approvalId = UUID.randomUUID();
+        when(approvalService.getApproval(CTX, approvalId)).thenReturn(
+            new ApprovalResponse(approvalId, STORE_ID, "PURCHASE_ORDER", UUID.randomUUID(), "PO-1002", "Distributor", new BigDecimal("12000"), new BigDecimal("10000"), "PO 1002", "PENDING", null, null, null, Instant.now())
+        );
+        ToolExecutionOutcome approveDraft = toolExecutor.execute(
+            CTX,
+            "prepare_transaction_draft",
+            Map.of(
+                "actionType", "APPROVAL_DECISION",
+                "rawTranscript", "PO 1002 approve kar do",
+                "approvalId", approvalId.toString(),
+                "decision", "APPROVE"
+            ),
+            null,
+            "pa"
+        );
+        assertThat(approveDraft.succeeded()).isTrue();
+        assertThat(approveDraft.toolResponsePayload()).containsEntry("status", "DRAFT_READY").containsEntry("decision", "APPROVE");
+        verify(approvalService, never()).approve(any(), any(), any());
+
+        manager.endSession("s-pa", "done");
     }
 }

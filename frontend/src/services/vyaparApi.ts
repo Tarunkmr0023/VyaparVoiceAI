@@ -13,6 +13,7 @@ import type {
   CreateSupplierRequest,
   CreditResponse,
   CustomerResponse,
+  LanguageOption,
   LedgerEntryResponse,
   LoginRequest,
   LogoutResponse,
@@ -34,12 +35,18 @@ import type {
   UpdateCustomerRequest,
   UpdateProductRequest,
   UpdateStoreRequest,
+  UpdateSupplierRequest,
   VoiceDraftResponse,
   VoiceStatusResponse,
   WsTicketResponse,
 } from '../types/api';
 
 export const authApi = {
+  languages: () =>
+    apiRequest<LanguageOption[]>('/api/v1/auth/languages', {
+      skipAuth: true,
+      skipStoreHeader: true,
+    }),
   register: (body: RegisterStoreRequest) =>
     apiRequest<AuthResponse>('/api/v1/auth/register', {
       method: 'POST',
@@ -104,16 +111,33 @@ export const productApi = {
 };
 
 export const salesApi = {
-  list: (params?: { paymentMode?: string; status?: string; page?: number; size?: number }) => {
+  list: (params?: {
+    paymentMode?: string;
+    status?: string;
+    from?: string;
+    to?: string;
+    page?: number;
+    size?: number;
+  }) => {
     const sp = new URLSearchParams();
     if (params?.paymentMode) sp.set('paymentMode', params.paymentMode);
     if (params?.status) sp.set('status', params.status);
+    if (params?.from) sp.set('from', params.from);
+    if (params?.to) sp.set('to', params.to);
     sp.set('page', String(params?.page ?? 0));
     sp.set('size', String(params?.size ?? 20));
     return apiRequest<PageResponse<SaleResponse>>(`/api/v1/sales?${sp.toString()}`);
   },
   recent: (limit = 10) => apiRequest<SaleResponse[]>(`/api/v1/sales/recent?limit=${limit}`),
-  summary: () => apiRequest<SaleSummaryResponse>('/api/v1/sales/summary'),
+  summary: (options?: { scope?: 'TODAY' | 'TOTAL'; from?: string; to?: string; tz?: string }) => {
+    const sp = new URLSearchParams();
+    if (options?.scope) sp.set('scope', options.scope);
+    if (options?.from) sp.set('from', options.from);
+    if (options?.to) sp.set('to', options.to);
+    if (options?.tz) sp.set('tz', options.tz);
+    const qs = sp.toString();
+    return apiRequest<SaleSummaryResponse>(`/api/v1/sales/summary${qs ? `?${qs}` : ''}`);
+  },
   getById: (id: string) => apiRequest<SaleResponse>(`/api/v1/sales/${id}`),
   create: (body: CreateSaleRequest, idempotencyKey: string) =>
     apiRequest<SaleResponse>('/api/v1/sales', {
@@ -165,6 +189,8 @@ export const supplierApi = {
   getById: (id: string) => apiRequest<SupplierResponse>(`/api/v1/suppliers/${id}`),
   create: (body: CreateSupplierRequest) =>
     apiRequest<SupplierResponse>('/api/v1/suppliers', { method: 'POST', body }),
+  update: (id: string, body: UpdateSupplierRequest) =>
+    apiRequest<SupplierResponse>(`/api/v1/suppliers/${id}`, { method: 'PUT', body }),
 };
 
 export const purchaseOrderApi = {

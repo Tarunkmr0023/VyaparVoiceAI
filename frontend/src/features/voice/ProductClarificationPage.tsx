@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { EmptyStateCard, ErrorBanner, LoadingCard } from '../../components/StateBanner';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -47,9 +47,12 @@ export function ProductClarificationPage() {
   const [selectedProduct, setSelectedProduct] = useState<ProductResponse | null>(null);
   const [quantity, setQuantity] = useState(navState?.requestedQuantity ?? 2);
   const [paymentMode, setPaymentMode] = useState<'CASH' | 'UPI'>('UPI');
+  const lastExecutedQueryRef = useRef((navState?.query ?? initialQuery).trim());
+  const searchSeqRef = useRef(0);
 
-  async function runSearch(term: string) {
-    if (!term.trim()) {
+  const runSearch = useCallback(async (term: string) => {
+    const trimmed = term.trim();
+    if (!trimmed) {
       setError('Enter a product name, SKU, or Hinglish alias to search.');
       setSearchResult(null);
       setSelectedProduct(null);
@@ -57,25 +60,32 @@ export function ProductClarificationPage() {
       return;
     }
 
+    lastExecutedQueryRef.current = trimmed;
+    const reqSeq = ++searchSeqRef.current;
     setLoading(true);
     setError(null);
     setSelectedProduct(null);
     try {
-      const result = await productApi.search(term.trim());
+      const result = await productApi.search(trimmed);
+      if (reqSeq !== searchSeqRef.current) return;
       setSearchResult(result);
       // Only pre-select if there is strictly 1 unambiguous match; never auto-select when requiresClarification is true
       if (!result.requiresClarification && result.matches.length === 1) {
         setSelectedProduct(result.matches[0]);
       }
     } catch (err) {
+      if (reqSeq !== searchSeqRef.current) return;
       setError(getErrorMessage(err));
     } finally {
-      setLoading(false);
+      if (reqSeq === searchSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }
+  }, []);
 
   useEffect(() => {
     if (navState) {
+      lastExecutedQueryRef.current = navState.query.trim();
       setActiveDraftId(navState.draftId);
       setQueryInput(navState.query);
       setQuantity(navState.requestedQuantity ?? 1);
@@ -104,6 +114,7 @@ export function ProductClarificationPage() {
             typeof draft.structuredPayload?.requestedQuantity === 'number'
               ? draft.structuredPayload.requestedQuantity
               : 1;
+          lastExecutedQueryRef.current = payloadQuery.trim();
           setQueryInput(payloadQuery);
           setQuantity(payloadQty);
           const options = draft.clarificationOptions ?? [];
@@ -129,6 +140,22 @@ export function ProductClarificationPage() {
     void runSearch(initialQuery);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftIdParam, initialQuery]);
+
+  useEffect(() => {
+    const trimmed = queryInput.trim();
+    if (!trimmed || trimmed === lastExecutedQueryRef.current) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const nextParams: Record<string, string> = { q: trimmed };
+      if (activeDraftId) {
+        nextParams.draftId = activeDraftId;
+      }
+      setSearchParams(nextParams, { replace: true });
+      void runSearch(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [queryInput, activeDraftId, runSearch, setSearchParams]);
 
   function handleSearchSubmit(e: FormEvent) {
     e.preventDefault();

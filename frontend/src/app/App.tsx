@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { getApiBaseUrl } from '../config/apiConfig';
 import { AuthProvider } from './AuthContext';
 import { StoreProvider } from './StoreContext';
+import { ThemeProvider } from './ThemeContext';
 import { ProtectedRoute } from '../components/ProtectedRoute';
 import { ActivityAnalyticsPage } from '../features/activity/ActivityAnalyticsPage';
 import { ApprovalCenterPage } from '../features/approvals/ApprovalCenterPage';
@@ -56,12 +57,14 @@ export function App() {
   }
 
   return (
-    <AuthProvider>
-      <StoreProvider>
-        <BrowserRouter>
-          <AppRoutes />
-        </BrowserRouter>
-      </StoreProvider>
-    </AuthProvider>
+    <ThemeProvider>
+      <AuthProvider>
+        <StoreProvider>
+          <BrowserRouter>
+            <AppRoutes />
+          </BrowserRouter>
+        </StoreProvider>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }

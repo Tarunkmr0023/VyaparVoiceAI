@@ -8,6 +8,7 @@ import com.vyaparvoice.auth.AuthDtos.RegisterStoreRequest;
 import com.vyaparvoice.common.BusinessConflictException;
 import com.vyaparvoice.common.BusinessValidationException;
 import com.vyaparvoice.common.StoreContext;
+import com.vyaparvoice.common.SupportedLanguages;
 import com.vyaparvoice.common.UnauthorizedAccessException;
 import com.vyaparvoice.security.JwtTokenService;
 import com.vyaparvoice.security.JwtTokenService.IssuedToken;
@@ -29,7 +30,6 @@ import org.springframework.util.StringUtils;
 @Service
 public class AuthService {
 
-    private static final Set<String> SUPPORTED_LANGUAGES = Set.of("hi", "hinglish", "en");
     private static final Set<String> SUPPORTED_PO_POLICIES = Set.of("CONFIRM_WITHIN_LIMIT", "REQUIRE_APPROVAL");
     // Pre-computed dummy BCrypt hash so unknown email attempts still perform comparable hashing work.
     private static final String DUMMY_BCRYPT_HASH =
@@ -74,10 +74,10 @@ public class AuthService {
         String language = StringUtils.hasText(request.preferredLanguage())
             ? request.preferredLanguage().trim().toLowerCase(Locale.ROOT)
             : "hinglish";
-        if (!SUPPORTED_LANGUAGES.contains(language)) {
+        if (!SupportedLanguages.isSupported(language)) {
             throw new BusinessValidationException(
                 "INVALID_LANGUAGE",
-                "preferredLanguage must be one of: hi, hinglish, en"
+                "preferredLanguage must be one of: " + SupportedLanguages.codesCsv()
             );
         }
 

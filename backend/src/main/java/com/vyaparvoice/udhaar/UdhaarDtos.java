@@ -1,8 +1,10 @@
 package com.vyaparvoice.udhaar;
 
+import com.vyaparvoice.common.PhoneValidation;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -92,7 +94,10 @@ public final class UdhaarDtos {
         @Size(max = 160, message = "Shop name cannot exceed 160 characters")
         String shopName,
 
-        @Size(max = 20, message = "Phone cannot exceed 20 characters")
+        @Pattern(
+            regexp = PhoneValidation.OPTIONAL_TEN_DIGIT_REGEX,
+            message = PhoneValidation.INVALID_PHONE_MESSAGE
+        )
         String phone,
 
         @DecimalMin(value = "0.00", message = "Credit limit cannot be negative")
@@ -108,7 +113,10 @@ public final class UdhaarDtos {
         @Size(max = 160, message = "Shop name cannot exceed 160 characters")
         String shopName,
 
-        @Size(max = 20, message = "Phone cannot exceed 20 characters")
+        @Pattern(
+            regexp = PhoneValidation.OPTIONAL_TEN_DIGIT_REGEX,
+            message = PhoneValidation.INVALID_PHONE_MESSAGE
+        )
         String phone,
 
         @NotNull(message = "Credit limit is required")

@@ -73,10 +73,16 @@ public class SaleController {
     }
 
     @GetMapping("/summary")
-    @Operation(summary = "Retrieve completed sales breakdown across UPI, Cash, Udhaar, and money collected")
-    public SaleSummaryResponse getSummary(HttpServletRequest request) {
+    @Operation(summary = "Retrieve completed sales breakdown across UPI, Cash, Udhaar, and money collected for TODAY or TOTAL")
+    public SaleSummaryResponse getSummary(
+        HttpServletRequest request,
+        @RequestParam(required = false, defaultValue = "TOTAL") String scope,
+        @RequestParam(required = false) Instant from,
+        @RequestParam(required = false) Instant to,
+        @RequestParam(required = false) String tz
+    ) {
         StoreContext ctx = storeContextResolver.resolve(request);
-        return saleService.getSummary(ctx);
+        return saleService.getSummary(ctx, scope, from, to, tz);
     }
 
     @GetMapping("/recent")

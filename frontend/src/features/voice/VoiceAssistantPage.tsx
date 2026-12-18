@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useStore } from '../../app/StoreContext';
 import { ErrorBanner, LoadingCard } from '../../components/StateBanner';
 import { StatusBadge } from '../../components/StatusBadge';
+import { useSupportedLanguages } from '../../hooks/useSupportedLanguages';
 import { getErrorMessage } from '../../services/apiClient';
 import {
   MicrophoneCapture,
@@ -42,10 +43,15 @@ interface ProcessingStatusInfo {
 const TOOL_STATUS_LABELS: Record<string, string> = {
   search_products: 'Matching products dhoond raha hoon...',
   get_product_stock: 'Product ka stock check kar raha hoon...',
+  get_low_stock_products: 'Low-stock items check kar raha hoon...',
+  get_out_of_stock_products: 'Out-of-stock items check kar raha hoon...',
   search_customers: 'Customer details dhoond raha hoon...',
   get_customer_balance: 'Customer ka udhaar balance check kar raha hoon...',
   get_customer_ledger: 'Customer ki payment history check kar raha hoon...',
   search_suppliers: 'Supplier details check kar raha hoon...',
+  list_recent_sales: 'Recent bills check kar raha hoon...',
+  get_sales_summary: 'Sales summary nikal raha hoon...',
+  list_pending_approvals: 'Pending approvals check kar raha hoon...',
   prepare_transaction_draft: 'Transaction details taiyar kar raha hoon...',
   cancel_transaction_draft: 'Draft cancel kar raha hoon...',
 };
@@ -77,6 +83,7 @@ export interface ClarificationPromptState {
 export function VoiceAssistantPage() {
   const navigate = useNavigate();
   const { store } = useStore();
+  const { languages, normalizeSupportedCode } = useSupportedLanguages();
 
   const [statusLoading, setStatusLoading] = useState(true);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatusResponse | null>(null);
@@ -611,7 +618,7 @@ export function VoiceAssistantPage() {
 
     return new Promise((resolve, reject) => {
       let settled = false;
-      client.connect(language, wsTicket, {
+      client.connect(normalizeSupportedCode(language), wsTicket, {
         onEvent: (event) => {
           handleServerEvent(event);
           if (!settled && event.type === 'session_ready') {
@@ -913,14 +920,16 @@ export function VoiceAssistantPage() {
               </span>
               <select
                 aria-label="Voice language"
-                value={language}
+                value={normalizeSupportedCode(language)}
                 disabled={isConnected}
-                onChange={(e) => setLanguage(e.target.value)}
+                onChange={(e) => setLanguage(normalizeSupportedCode(e.target.value))}
                 className="bg-transparent font-label text-label-sm focus:outline-none"
               >
-                <option value="hinglish">Hinglish</option>
-                <option value="hi">हिंदी (Hindi)</option>
-                <option value="en">English</option>
+                {languages.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -963,7 +972,7 @@ export function VoiceAssistantPage() {
             </div>
             {voiceStatus ? (
               <span className="font-mono text-mono-sm text-light-outline">
-                Model: {voiceStatus.modelId} • Language: {languageDisplayLabel(language)}
+                Model: {voiceStatus.modelId} • Language: {languageDisplayLabel(language, languages)}
               </span>
             ) : null}
           </div>
@@ -1077,11 +1086,11 @@ export function VoiceAssistantPage() {
                   record_voice_over
                 </span>
                 <h2 className="font-title text-title-md text-light-on-surface">
-                  Speak naturally in Hindi, Hinglish, or English
+                  Speak naturally in Hindi, Hinglish, English, Punjabi, Gujarati &amp; more
                 </h2>
                 <p className="font-body text-body-md text-light-on-surface-variant max-w-sm">
-                  Try saying &quot;Bhai, do Maggi aur ek Amul milk add kar do&quot; or &quot;Sharma ji ne 500 rupaye
-                  diye hain&quot;. Gemini never saves transactions without your explicit confirmation tap.
+                  Try saying &quot;Do Maggi add kar do&quot;, &quot;Naya product Parle G ₹10 add karo&quot;, or
+                  &quot;Naya customer add karo&quot;. Gemini stages drafts and never saves without your confirmation tap.
                 </p>
               </div>
             ) : (
@@ -1277,6 +1286,85 @@ export function VoiceAssistantPage() {
                         <dd className="font-title text-title-md text-light-primary tabular-nums">
                           {formatInr(stagedProposal.estimatedTotalInr)}
                         </dd>
+                      </div>
+                    </>
+                  ) : stagedProposal.kind === 'CREATE_PRODUCT' || stagedProposal.kind === 'UPDATE_PRODUCT' ? (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Product</dt>
+                        <dd className="font-label text-light-on-surface">{stagedProposal.name}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">SKU • Unit</dt>
+                        <dd className="font-mono text-light-on-surface">
+                          {stagedProposal.sku} • {stagedProposal.unitLabel}
+                        </dd>
+                      </div>
+                      <div className="flex justify-between gap-2 pt-1 border-t border-light-outline-variant">
+                        <dt className="text-light-on-surface-variant">Price</dt>
+                        <dd className="font-title text-title-md text-light-primary tabular-nums">
+                          {formatInr(stagedProposal.unitPriceInr)}
+                        </dd>
+                      </div>
+                    </>
+                  ) : stagedProposal.kind === 'CREATE_CUSTOMER' || stagedProposal.kind === 'UPDATE_CUSTOMER' ? (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Customer</dt>
+                        <dd className="font-label text-light-on-surface">{stagedProposal.name}</dd>
+                      </div>
+                      {stagedProposal.shopName ? (
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-light-on-surface-variant">Shop</dt>
+                          <dd className="font-label text-light-on-surface">{stagedProposal.shopName}</dd>
+                        </div>
+                      ) : null}
+                      <div className="flex justify-between gap-2 pt-1 border-t border-light-outline-variant">
+                        <dt className="text-light-on-surface-variant">Credit Limit</dt>
+                        <dd className="font-title text-title-md text-light-primary tabular-nums">
+                          {formatInr(stagedProposal.creditLimitInr)}
+                        </dd>
+                      </div>
+                    </>
+                  ) : stagedProposal.kind === 'CREATE_SUPPLIER' ? (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Supplier</dt>
+                        <dd className="font-label text-light-on-surface">{stagedProposal.name}</dd>
+                      </div>
+                      {stagedProposal.contactName ? (
+                        <div className="flex justify-between gap-2">
+                          <dt className="text-light-on-surface-variant">Contact</dt>
+                          <dd className="font-label text-light-on-surface">{stagedProposal.contactName}</dd>
+                        </div>
+                      ) : null}
+                    </>
+                  ) : stagedProposal.kind === 'CANCEL_SALE' ? (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Bill</dt>
+                        <dd className="font-mono text-light-on-surface">{stagedProposal.billNumber}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Reason</dt>
+                        <dd className="font-label text-light-on-surface">{stagedProposal.reason}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2 pt-1 border-t border-light-outline-variant">
+                        <dt className="text-light-on-surface-variant">Reversal Total</dt>
+                        <dd className="font-title text-title-md text-light-primary tabular-nums">
+                          {formatInr(stagedProposal.totalAmountInr)}
+                        </dd>
+                      </div>
+                    </>
+                  ) : stagedProposal.kind === 'APPROVAL_DECISION' ? (
+                    <>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Request</dt>
+                        <dd className="font-label text-light-on-surface">{stagedProposal.title}</dd>
+                      </div>
+                      <div className="flex justify-between gap-2">
+                        <dt className="text-light-on-surface-variant">Decision</dt>
+                        <dd className="font-label text-light-primary">{stagedProposal.decision}</dd>
                       </div>
                     </>
                   ) : (

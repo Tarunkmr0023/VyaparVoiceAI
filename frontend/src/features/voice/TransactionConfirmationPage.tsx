@@ -5,14 +5,26 @@ import { EmptyStateCard, ErrorBanner, LoadingCard, SuccessBanner } from '../../c
 import { StatusBadge } from '../../components/StatusBadge';
 import { FlowHeader } from '../../components/layout/FlowHeader';
 import { getErrorMessage } from '../../services/apiClient';
-import { productApi, purchaseOrderApi, salesApi, udhaarApi, voiceApi } from '../../services/vyaparApi';
+import {
+  approvalApi,
+  productApi,
+  purchaseOrderApi,
+  salesApi,
+  supplierApi,
+  udhaarApi,
+  voiceApi,
+} from '../../services/vyaparApi';
 import type {
+  ApprovalResponse,
+  CancelSaleResponse,
   CreditResponse,
+  CustomerResponse,
   PaymentReceiptResponse,
   ProductResponse,
   ProposedTransaction,
   PurchaseOrderResponse,
   SaleResponse,
+  SupplierResponse,
 } from '../../types/api';
 import { createIdempotencyKey, formatInr } from '../../utils/format';
 
@@ -21,7 +33,14 @@ type PersistedResult =
   | { kind: 'PAYMENT'; response: PaymentReceiptResponse }
   | { kind: 'CREDIT'; response: CreditResponse }
   | { kind: 'STOCK_ADJUSTMENT'; response: ProductResponse }
-  | { kind: 'PURCHASE_ORDER'; response: PurchaseOrderResponse };
+  | { kind: 'PURCHASE_ORDER'; response: PurchaseOrderResponse }
+  | { kind: 'CREATE_PRODUCT'; response: ProductResponse }
+  | { kind: 'UPDATE_PRODUCT'; response: ProductResponse }
+  | { kind: 'CREATE_CUSTOMER'; response: CustomerResponse }
+  | { kind: 'UPDATE_CUSTOMER'; response: CustomerResponse }
+  | { kind: 'CREATE_SUPPLIER'; response: SupplierResponse }
+  | { kind: 'CANCEL_SALE'; response: CancelSaleResponse }
+  | { kind: 'APPROVAL_DECISION'; response: ApprovalResponse };
 
 const FINALIZED_DRAFT_STATUSES = new Set([
   'COMPLETED',
@@ -33,7 +52,13 @@ const FINALIZED_DRAFT_STATUSES = new Set([
 ]);
 
 function normalizeProposal(raw: ProposedTransaction): ProposedTransaction {
-  if (raw.kind === 'SALE' || raw.kind === 'PAYMENT' || raw.kind === 'CREDIT' || raw.kind === 'PURCHASE_ORDER') {
+  if (
+    raw.kind === 'SALE' ||
+    raw.kind === 'PAYMENT' ||
+    raw.kind === 'CREDIT' ||
+    raw.kind === 'PURCHASE_ORDER' ||
+    raw.kind === 'CANCEL_SALE'
+  ) {
     return raw.idempotencyKey ? raw : { ...raw, idempotencyKey: createIdempotencyKey(raw.kind.toLowerCase()) };
   }
   return raw;
@@ -236,6 +261,121 @@ export function TransactionConfirmationPage() {
           response.id,
           `Stock adjusted for ${response.name} -> ${response.stockQty}`
         );
+      } else if (proposal.kind === 'CREATE_PRODUCT') {
+        const response = await productApi.create({
+          sku: proposal.sku,
+          name: proposal.name,
+          category: proposal.category ?? undefined,
+          unitLabel: proposal.unitLabel,
+          unitPriceInr: proposal.unitPriceInr,
+          stockQty: proposal.stockQty,
+          reorderLevel: proposal.reorderLevel,
+          aliases: proposal.aliases,
+        });
+        setPersisted({ kind: 'CREATE_PRODUCT', response });
+        setFinalizedDraftStatus('COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          'COMPLETED',
+          response.id,
+          `Created product ${response.sku} (${response.name})`
+        );
+      } else if (proposal.kind === 'UPDATE_PRODUCT') {
+        const response = await productApi.update(proposal.productId, {
+          sku: proposal.sku,
+          name: proposal.name,
+          category: proposal.category ?? undefined,
+          unitLabel: proposal.unitLabel,
+          unitPriceInr: proposal.unitPriceInr,
+          reorderLevel: proposal.reorderLevel,
+          aliases: proposal.aliases,
+        });
+        setPersisted({ kind: 'UPDATE_PRODUCT', response });
+        setFinalizedDraftStatus('COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          'COMPLETED',
+          response.id,
+          `Updated product ${response.name} (${formatInr(response.unitPriceInr)})`
+        );
+      } else if (proposal.kind === 'CREATE_CUSTOMER') {
+        const response = await udhaarApi.createCustomer({
+          name: proposal.name,
+          shopName: proposal.shopName ?? undefined,
+          phone: proposal.phone ?? undefined,
+          creditLimitInr: proposal.creditLimitInr,
+        });
+        setPersisted({ kind: 'CREATE_CUSTOMER', response });
+        setFinalizedDraftStatus('COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          'COMPLETED',
+          response.id,
+          `Created customer ${response.name}`
+        );
+      } else if (proposal.kind === 'UPDATE_CUSTOMER') {
+        const response = await udhaarApi.updateCustomer(proposal.customerId, {
+          name: proposal.name,
+          shopName: proposal.shopName ?? undefined,
+          phone: proposal.phone ?? undefined,
+          creditLimitInr: proposal.creditLimitInr,
+        });
+        setPersisted({ kind: 'UPDATE_CUSTOMER', response });
+        setFinalizedDraftStatus('COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          'COMPLETED',
+          response.id,
+          `Updated customer ${response.name}`
+        );
+      } else if (proposal.kind === 'CREATE_SUPPLIER') {
+        const response = await supplierApi.create({
+          name: proposal.name,
+          contactName: proposal.contactName ?? undefined,
+          phone: proposal.phone ?? undefined,
+          gstin: proposal.gstin ?? undefined,
+          address: proposal.address ?? undefined,
+        });
+        setPersisted({ kind: 'CREATE_SUPPLIER', response });
+        setFinalizedDraftStatus('COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          'COMPLETED',
+          response.id,
+          `Created supplier ${response.name}`
+        );
+      } else if (proposal.kind === 'CANCEL_SALE') {
+        const response = await salesApi.cancel(
+          proposal.saleId,
+          { reason: proposal.reason },
+          proposal.idempotencyKey
+        );
+        setPersisted({ kind: 'CANCEL_SALE', response });
+        setFinalizedDraftStatus('COMPLETED');
+        if (!response.duplicateReplay) {
+          await syncVoiceConfirmResult(
+            proposal.draftId,
+            'COMPLETED',
+            response.sale.id,
+            `Cancelled sale ${response.sale.billNumber}`
+          );
+        }
+      } else if (proposal.kind === 'APPROVAL_DECISION') {
+        const response =
+          proposal.decision === 'APPROVE'
+            ? await approvalApi.approve(proposal.approvalId, proposal.reason ?? undefined)
+            : await approvalApi.reject(
+                proposal.approvalId,
+                proposal.reason?.trim() || 'Rejected by store owner'
+              );
+        setPersisted({ kind: 'APPROVAL_DECISION', response });
+        setFinalizedDraftStatus(response.status || 'COMPLETED');
+        await syncVoiceConfirmResult(
+          proposal.draftId,
+          response.status || 'COMPLETED',
+          response.id,
+          `Approval ${response.status} for ${response.title}`
+        );
       } else {
         const created = await purchaseOrderApi.create(
           {
@@ -294,7 +434,11 @@ export function TransactionConfirmationPage() {
     (persisted?.kind === 'PURCHASE_ORDER' && persisted.response.status === 'PENDING_APPROVAL');
 
   const idempotencyKeyDisplay =
-    proposal && (proposal.kind === 'SALE' || proposal.kind === 'PAYMENT' || proposal.kind === 'CREDIT')
+    proposal &&
+    (proposal.kind === 'SALE' ||
+      proposal.kind === 'PAYMENT' ||
+      proposal.kind === 'CREDIT' ||
+      proposal.kind === 'CANCEL_SALE')
       ? proposal.idempotencyKey
       : null;
 
@@ -595,6 +739,147 @@ export function TransactionConfirmationPage() {
                       </dl>
                     </>
                   ) : null}
+
+                  {proposal.kind === 'CREATE_PRODUCT' || proposal.kind === 'UPDATE_PRODUCT' ? (
+                    <>
+                      <div className="flex items-center justify-between py-1">
+                        <span className="font-body text-body-md text-light-on-surface-variant">
+                          {proposal.kind === 'CREATE_PRODUCT' ? 'New Product Price' : 'Updated Product Price'}
+                        </span>
+                        <span className="font-display text-display-lg-mobile text-light-primary tabular-nums">
+                          {formatInr(proposal.unitPriceInr)}
+                        </span>
+                      </div>
+                      <dl className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Name</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.name}</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">SKU • Unit</dt>
+                          <dd className="font-mono text-mono-sm text-light-on-surface">
+                            {proposal.sku} • {proposal.unitLabel}
+                          </dd>
+                        </div>
+                        {proposal.kind === 'CREATE_PRODUCT' ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="font-body text-body-md text-light-on-surface-variant">Opening Stock</dt>
+                            <dd className="font-label text-label-lg text-light-on-surface tabular-nums">
+                              {proposal.stockQty} {proposal.unitLabel}
+                            </dd>
+                          </div>
+                        ) : null}
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Reorder Level</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface tabular-nums">
+                            {proposal.reorderLevel}
+                          </dd>
+                        </div>
+                      </dl>
+                    </>
+                  ) : null}
+
+                  {proposal.kind === 'CREATE_CUSTOMER' || proposal.kind === 'UPDATE_CUSTOMER' ? (
+                    <>
+                      <div className="flex items-center justify-between py-1">
+                        <span className="font-body text-body-md text-light-on-surface-variant">Credit Limit</span>
+                        <span className="font-display text-display-lg-mobile text-light-primary tabular-nums">
+                          {formatInr(proposal.creditLimitInr)}
+                        </span>
+                      </div>
+                      <dl className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Customer</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.name}</dd>
+                        </div>
+                        {proposal.shopName ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="font-body text-body-md text-light-on-surface-variant">Shop Name</dt>
+                            <dd className="font-label text-label-lg text-light-on-surface">{proposal.shopName}</dd>
+                          </div>
+                        ) : null}
+                        {proposal.phone ? (
+                          <div className="flex items-center justify-between gap-2">
+                            <dt className="font-body text-body-md text-light-on-surface-variant">Phone</dt>
+                            <dd className="font-mono text-mono-sm text-light-on-surface">{proposal.phone}</dd>
+                          </div>
+                        ) : null}
+                      </dl>
+                    </>
+                  ) : null}
+
+                  {proposal.kind === 'CREATE_SUPPLIER' ? (
+                    <dl className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="font-body text-body-md text-light-on-surface-variant">Supplier</dt>
+                        <dd className="font-label text-label-lg text-light-on-surface">{proposal.name}</dd>
+                      </div>
+                      {proposal.contactName ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Contact</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.contactName}</dd>
+                        </div>
+                      ) : null}
+                      {proposal.phone ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Phone</dt>
+                          <dd className="font-mono text-mono-sm text-light-on-surface">{proposal.phone}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  ) : null}
+
+                  {proposal.kind === 'CANCEL_SALE' ? (
+                    <>
+                      <div className="flex items-center justify-between py-1">
+                        <span className="font-body text-body-md text-light-on-surface-variant">Sale to Reverse</span>
+                        <span className="font-display text-display-lg-mobile text-light-primary tabular-nums">
+                          {formatInr(proposal.totalAmountInr)}
+                        </span>
+                      </div>
+                      <dl className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant">
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Bill Number</dt>
+                          <dd className="font-mono text-mono-sm text-light-on-surface">{proposal.billNumber}</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Customer</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.customerLabel}</dd>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Reason</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.reason}</dd>
+                        </div>
+                      </dl>
+                    </>
+                  ) : null}
+
+                  {proposal.kind === 'APPROVAL_DECISION' ? (
+                    <dl className="flex flex-col gap-2.5 pt-2 border-t border-light-outline-variant">
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="font-body text-body-md text-light-on-surface-variant">Request</dt>
+                        <dd className="font-label text-label-lg text-light-on-surface">{proposal.title}</dd>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="font-body text-body-md text-light-on-surface-variant">Decision</dt>
+                        <dd className="font-label text-label-lg text-light-primary">{proposal.decision}</dd>
+                      </div>
+                      {proposal.amountInr != null ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Amount</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface tabular-nums">
+                            {formatInr(proposal.amountInr)}
+                          </dd>
+                        </div>
+                      ) : null}
+                      {proposal.reason ? (
+                        <div className="flex items-center justify-between gap-2">
+                          <dt className="font-body text-body-md text-light-on-surface-variant">Reason</dt>
+                          <dd className="font-label text-label-lg text-light-on-surface">{proposal.reason}</dd>
+                        </div>
+                      ) : null}
+                    </dl>
+                  ) : null}
                 </section>
 
                 {error ? <ErrorBanner message={error} onRetry={handleConfirm} /> : null}
@@ -638,6 +923,61 @@ export function TransactionConfirmationPage() {
                     action={
                       <Link to="/purchase-orders" className="font-label text-label-lg underline shrink-0">
                         View POs
+                      </Link>
+                    }
+                  />
+                ) : null}
+
+                {persisted?.kind === 'CREATE_PRODUCT' || persisted?.kind === 'UPDATE_PRODUCT' ? (
+                  <SuccessBanner
+                    message={`Saved product ${persisted.response.name} (${formatInr(persisted.response.unitPriceInr)}).`}
+                    action={
+                      <Link to="/inventory" className="font-label text-label-lg underline shrink-0">
+                        View Inventory
+                      </Link>
+                    }
+                  />
+                ) : null}
+
+                {persisted?.kind === 'CREATE_CUSTOMER' || persisted?.kind === 'UPDATE_CUSTOMER' ? (
+                  <SuccessBanner
+                    message={`Saved customer ${persisted.response.name} (Limit ${formatInr(persisted.response.creditLimitInr)}).`}
+                    action={
+                      <Link to="/udhaar" className="font-label text-label-lg underline shrink-0">
+                        View Udhaar
+                      </Link>
+                    }
+                  />
+                ) : null}
+
+                {persisted?.kind === 'CREATE_SUPPLIER' ? (
+                  <SuccessBanner
+                    message={`Saved supplier ${persisted.response.name}.`}
+                    action={
+                      <Link to="/purchase-orders" className="font-label text-label-lg underline shrink-0">
+                        View POs
+                      </Link>
+                    }
+                  />
+                ) : null}
+
+                {persisted?.kind === 'CANCEL_SALE' ? (
+                  <SuccessBanner
+                    message={`Cancelled sale ${persisted.response.sale.billNumber}. Restored ${persisted.response.restoredUnitsCount} item units.`}
+                    action={
+                      <Link to="/sales" className="font-label text-label-lg underline shrink-0">
+                        View Sales
+                      </Link>
+                    }
+                  />
+                ) : null}
+
+                {persisted?.kind === 'APPROVAL_DECISION' ? (
+                  <SuccessBanner
+                    message={`Approval ${persisted.response.status}: ${persisted.response.title}.`}
+                    action={
+                      <Link to="/approvals" className="font-label text-label-lg underline shrink-0">
+                        View Approvals
                       </Link>
                     }
                   />
@@ -691,7 +1031,21 @@ export function TransactionConfirmationPage() {
                               ? `Confirm ${formatInr(proposal.creditAmount)} Credit`
                               : proposal.kind === 'STOCK_ADJUSTMENT'
                                 ? 'Confirm Stock Adjustment'
-                                : `Confirm ${formatInr(proposal.estimatedTotalInr)} Purchase Order`}
+                                : proposal.kind === 'CREATE_PRODUCT'
+                                  ? `Confirm Add ${proposal.name}`
+                                  : proposal.kind === 'UPDATE_PRODUCT'
+                                    ? `Confirm Update ${proposal.name}`
+                                    : proposal.kind === 'CREATE_CUSTOMER'
+                                      ? `Confirm Add ${proposal.name}`
+                                      : proposal.kind === 'UPDATE_CUSTOMER'
+                                        ? `Confirm Update ${proposal.name}`
+                                        : proposal.kind === 'CREATE_SUPPLIER'
+                                          ? `Confirm Add ${proposal.name}`
+                                          : proposal.kind === 'CANCEL_SALE'
+                                            ? `Confirm Cancel ${proposal.billNumber}`
+                                            : proposal.kind === 'APPROVAL_DECISION'
+                                              ? `Confirm ${proposal.decision === 'APPROVE' ? 'Approve' : 'Reject'}`
+                                              : `Confirm ${formatInr(proposal.estimatedTotalInr)} Purchase Order`}
                     </button>
                     <button
                       type="button"
@@ -705,15 +1059,19 @@ export function TransactionConfirmationPage() {
                 ) : (
                   <Link
                     to={
-                      finalizedDraftStatus === 'CANCELLED' || finalizedDraftStatus === 'REJECTED'
+                      !persisted && (finalizedDraftStatus === 'CANCELLED' || finalizedDraftStatus === 'REJECTED')
                         ? '/voice'
-                        : proposal.kind === 'SALE'
+                        : proposal.kind === 'SALE' || proposal.kind === 'CANCEL_SALE'
                           ? '/sales'
-                          : proposal.kind === 'STOCK_ADJUSTMENT'
+                          : proposal.kind === 'STOCK_ADJUSTMENT' ||
+                              proposal.kind === 'CREATE_PRODUCT' ||
+                              proposal.kind === 'UPDATE_PRODUCT'
                             ? '/inventory'
-                            : proposal.kind === 'PURCHASE_ORDER'
+                            : proposal.kind === 'PURCHASE_ORDER' || proposal.kind === 'CREATE_SUPPLIER'
                               ? '/purchase-orders'
-                              : '/udhaar'
+                              : proposal.kind === 'APPROVAL_DECISION'
+                                ? '/approvals'
+                                : '/udhaar'
                     }
                     className="w-full min-h-[48px] px-6 py-3 rounded-full bg-light-primary text-light-on-primary inline-flex items-center justify-center font-label text-label-lg"
                   >

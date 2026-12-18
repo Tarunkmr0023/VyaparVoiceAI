@@ -1,6 +1,7 @@
 package com.vyaparvoice.udhaar;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -47,4 +48,18 @@ public interface UdhaarLedgerEntryRepository extends JpaRepository<UdhaarLedgerE
         WHERE e.storeId = :storeId AND e.entryType = 'PAYMENT'
         """)
     BigDecimal sumTotalPaymentsByStore(@Param("storeId") UUID storeId);
+
+    @Query("""
+        SELECT COALESCE(SUM(e.amountInr), 0)
+        FROM UdhaarLedgerEntryEntity e
+        WHERE e.storeId = :storeId
+          AND e.entryType = 'PAYMENT'
+          AND (CAST(:fromTime AS timestamp) IS NULL OR e.createdAt >= :fromTime)
+          AND (CAST(:toTime AS timestamp) IS NULL OR e.createdAt <= :toTime)
+        """)
+    BigDecimal sumTotalPaymentsByStoreInRange(
+        @Param("storeId") UUID storeId,
+        @Param("fromTime") Instant fromTime,
+        @Param("toTime") Instant toTime
+    );
 }
