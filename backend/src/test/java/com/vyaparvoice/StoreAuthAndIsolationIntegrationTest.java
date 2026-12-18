@@ -36,6 +36,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -86,6 +91,12 @@ class StoreAuthAndIsolationIntegrationTest {
 
     @Autowired
     private AuthProperties authProperties;
+
+    @Autowired
+    private ApplicationContext applicationContext;
+
+    @Autowired
+    private AuthenticationManager authenticationManager;
 
     @BeforeEach
     @AfterEach
@@ -561,5 +572,13 @@ class StoreAuthAndIsolationIntegrationTest {
                     """.formatted(badEmail)))
             .andExpect(status().isBadRequest())
             .andExpect(jsonPath("$.errorCode").value("INVALID_LANGUAGE"));
+    }
+
+    @Test
+    void defaultInMemoryUserDetailsServiceIsDisabledWhileStatelessAuthenticationManagerBacksOffAutoConfig() {
+        assertThat(applicationContext.getBeansOfType(UserDetailsService.class)).isEmpty();
+        assertThatThrownBy(() -> authenticationManager.authenticate(
+            new UsernamePasswordAuthenticationToken("user", "password")
+        )).isInstanceOf(AuthenticationServiceException.class);
     }
 }
