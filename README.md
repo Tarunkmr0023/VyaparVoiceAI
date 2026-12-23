@@ -3,6 +3,12 @@
 Voice-first business assistant for Indian kirana stores, built with **React 19 + TypeScript + Vite + Tailwind CSS**, **Java 21 + Spring Boot 3.5.7 + PostgreSQL 16 + Flyway**, and **Google Gemini Live API** (`gemini-3.1-flash-live-preview`).
 
 ---
+## 🚀 Live Demo
+
+🌐 **[Launch VyaparVoice AI](https://vyaparvoiceai.netlify.app)**
+
+> Open the deployed application to explore the voice-first AI business assistant for kirana stores.
+---
 
 ## Core Capabilities
 
